@@ -1,0 +1,7 @@
+Датасет: C:\Users\Marishka\Desktop\code\Diplom\derived\datacon\datacon_clean.csv
+Групп с конфликтующими метками: 56
+Было: 29999 (benign: 19999, malware: 10000)
+Исключено: 2010 (benign: 1784, malware: 226)
+Осталось: 27989 (benign: 18215, malware: 9774)
+Сохранено: C:\Users\Marishka\Desktop\code\Diplom\derived\datacon\datacon_clean_no_conflicts.csv
+Отчёт: C:\Users\Marishka\Desktop\code\Diplom\experiments\logs\filter_trace_conflicts.txt
