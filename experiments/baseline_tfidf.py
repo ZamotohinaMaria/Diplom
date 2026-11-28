@@ -36,11 +36,12 @@
 derived/configs/{tfidf,tfidf_ngram1}_{protocol}_seed{N}.json.
 
 Запуск из корня репозитория:
-  python experiments/baseline_tfidf.py                                 # оба блока
-  python experiments/baseline_tfidf.py --blocks ngram1                 # только проверка на 1-граммах
-  python experiments/baseline_tfidf.py --protocols B --seeds 42 43     # часть разбиений
-  python experiments/baseline_tfidf.py --protocols C --seeds 42 --blocks main            # пилот C
-  python experiments/baseline_tfidf.py --protocols C --seeds 43 44 45 46 --blocks main --run-name series_C
+  python experiments/baseline_tfidf.py --dataset malbehavd                                 # оба блока
+  python experiments/baseline_tfidf.py --dataset malbehavd --blocks ngram1                 # только проверка на 1-граммах
+  python experiments/baseline_tfidf.py --dataset malbehavd --protocols B --seeds 42 43     # часть разбиений
+  python experiments/baseline_tfidf.py --dataset malbehavd --protocols C --seeds 42 --blocks main            # пилот C
+  python experiments/baseline_tfidf.py --dataset malbehavd --protocols C --seeds 43 44 45 46 --blocks main --run-name series_C
+  python experiments/baseline_tfidf.py --dataset datacon --full-metrics
 """
 import argparse
 import os
@@ -52,9 +53,11 @@ from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import matthews_corrcoef
 
-from eval_utils import (choose_threshold_mcc, evaluate_test, results_file, run_name, load_data, load_split, merge_results,
+from eval_utils import (FULL_METRIC_FIELDS, add_dataset_args, check_new_outputs, choose_threshold_mcc,
+                        configure_dataset, evaluate_test, full_metrics_report, load_model_data, load_model_split,
+                        results_file, run_name, merge_results,
                         oov_stats, rounded, save_config, save_predictions, split_path, threshold_at_tpr)
-from log_run import DATASET_CSV, ROOT, file_sha256, tracked_run
+from log_run import ROOT, file_sha256, tracked_run
 
 # C = 1 / сила регуляризации. Сетка широкая: на пробе лучший C оказался 100, то есть на краю прежней сетки
 C_GRID = [0.01, 0.1, 1.0, 10.0, 100.0, 1000.0, 10000.0]
@@ -62,16 +65,21 @@ C_GRID = [0.01, 0.1, 1.0, 10.0, 100.0, 1000.0, 10000.0]
 
 def parse_args():
     p = argparse.ArgumentParser(description="TF-IDF (1–3-граммы API) + LogReg на разбиениях A/B (и C)")
-    p.add_argument("--protocols", nargs="+", default=["A", "B"], choices=["A", "B", "C"])
-    p.add_argument("--seeds", nargs="+", type=int, default=[42, 43, 44, 45, 46])
-    p.add_argument("--blocks", nargs="+", default=["main", "ngram1"], choices=["main", "ngram1"])
+    add_dataset_args(p)
+    p.add_argument("--blocks", nargs="+", choices=["main", "ngram1"])
     p.add_argument("--ngram-max", type=int, default=3, help="верхняя граница n-грамм для блока main")
-    p.add_argument("--pred-dir", default=os.path.join(ROOT, "derived", "predictions"))
-    p.add_argument("--config-dir", default=os.path.join(ROOT, "derived", "configs"))
+    p.add_argument("--pred-dir")
+    p.add_argument("--config-dir")
+    p.add_argument("--full-metrics", action="store_true", help="Полный набор метрик test и матрицы ошибок")
     p.add_argument("--run-name", default=None,
                    help="имя серии: results_{имя}_tfidf.csv и logs/{имя}_tfidf.txt; без него — как раньше "
                         "(A/B — results_tfidf.csv, C — пилот results_pilot_C_tfidf.csv)")
-    return p.parse_args()
+    args = p.parse_args()
+    suffix = configure_dataset(p, args)
+    args.blocks = args.blocks or (["main"] if args.dataset == "datacon" else ["main", "ngram1"])
+    args.pred_dir = args.pred_dir or os.path.join(args.output_dir, "predictions", *suffix)
+    args.config_dir = args.config_dir or os.path.join(args.output_dir, "configs", *suffix)
+    return args
 
 
 # блок -> (модель, верхняя граница n-грамм, файл результатов, префикс предсказаний, отчёт)
@@ -83,7 +91,7 @@ def block_config(block: str, args) -> dict:
                                              "tfidf_ngram1": "baseline_tfidf_ngram1.txt"}[kind]
     return {"model": "tfidf_logreg" if block == "main" else "tfidf_logreg_ngram1",
             "ngram_max": args.ngram_max if block == "main" else 1,
-            "out": results_file(kind, name), "pred_prefix": kind,
+            "out": results_file(kind, name, args.output_dir), "pred_prefix": kind,
             "log": os.path.join(ROOT, "experiments", "logs", log)}
 
 
@@ -111,8 +119,8 @@ def fit_one(train, val, ngram_max: int, seed: int):
 
 
 def run_one(data, protocol: str, seed: int, cfg: dict, args) -> dict:
-    path = split_path(protocol, seed)
-    train, val, test = load_split(data, path)
+    path = split_path(protocol, seed, args.splits_dir)
+    train, val, test = load_model_split(data, path, seed)
     # время обучения — вместе с подбором C по val (все значения сетки)
     t0 = time.time()
     vec, best = fit_one(train, val, cfg["ngram_max"], seed)
@@ -128,11 +136,11 @@ def run_one(data, protocol: str, seed: int, cfg: dict, args) -> dict:
     row = {"model": cfg["model"], "protocol": protocol, "seed": seed, "C": best["C"],
            "n_features": len(vec.vocabulary_), "thr_mcc": thr, "thr_tpr95": thr_tpr,
            "val_mcc": best["val_mcc"], "train_sec": round(train_sec, 1)}
-    row.update(evaluate_test(test, p_te, thr, thr_tpr))
+    row.update(evaluate_test(test, p_te, thr, thr_tpr, full_metrics=args.full_metrics))
     row.update(oov_stats(train["seq"], test["seq"]))
 
     save_predictions(os.path.join(args.pred_dir, f"{cfg['pred_prefix']}_{protocol}_seed{seed}.csv"),
-                     {"val": (val, best["p_va"]), "test": (test, p_te)})
+                     {"val": (val, best["p_va"]), "test": (test, p_te)}, exclusive=args.protect_outputs)
     save_config(os.path.join(args.config_dir, f"{cfg['pred_prefix']}_{protocol}_seed{seed}.json"), {
         "model": cfg["model"], "protocol": protocol, "seed": seed,
         "split_file": os.path.relpath(path, ROOT), "split_sha256": file_sha256(path),
@@ -142,7 +150,7 @@ def run_one(data, protocol: str, seed: int, cfg: dict, args) -> dict:
         "selected_on_val": {"C": best["C"], "val_mcc": float(best["val_mcc"]),
                             "thr_mcc": thr, "thr_tpr95": thr_tpr},
         "n_features": len(vec.vocabulary_), "train_sec": round(train_sec, 1),
-    })
+    }, exclusive=args.protect_outputs)
     return row
 
 
@@ -155,17 +163,24 @@ def run_block(data, block: str, args) -> None:
         for seed in args.seeds:
             params = {"block": block, "ngram_range": [1, cfg["ngram_max"]], "C_grid": C_GRID,
                       "select": "val MCC", "threshold": "val MCC", "sublinear_tf": True}
+            if args.full_metrics:
+                params["full_metrics"] = True
+            if args.dataset == "datacon":
+                params["dataset"] = "datacon"
             with tracked_run("baseline_tfidf.py", params=params, seed=seed, log_path=cfg["log"],
-                             split_file=split_path(protocol, seed), dataset_path=DATASET_CSV,
+                             split_file=split_path(protocol, seed, args.splits_dir), dataset_path=args.csv,
                              notes=f"protocol={protocol}; block={block}") as run:
                 row = run_one(data, protocol, seed, cfg, args)
                 rows.append(row)
-                run.set(metrics=rounded({k: row[k] for k in ("C", "val_mcc", "mcc", "f1", "pr_auc", "roc_auc",
-                                                             "fpr_at_tpr95", "dedup_mcc", "dedup_pr_auc")}))
+                keys = ("C", "val_mcc", "mcc", "f1", "pr_auc", "roc_auc", "fpr_at_tpr95", "dedup_mcc", "dedup_pr_auc")
+                metrics = rounded({k: row[k] for k in keys})
+                if args.full_metrics:
+                    metrics.update({k: row[k] for k in FULL_METRIC_FIELDS})
+                run.set(metrics=metrics)
             print(f"{protocol} seed={seed}: C={row['C']} test MCC={row['mcc']:.4f} PR-AUC={row['pr_auc']:.4f} "
                   f"FPR@TPR95={row['fpr_at_tpr95']:.4f} | dedup MCC={row['dedup_mcc']:.4f}")
 
-    res = merge_results(cfg["out"], rows)
+    res = merge_results(cfg["out"], rows, exclusive=args.protect_outputs)
     cols = ["protocol", "seed", "C", "mcc", "f1", "pr_auc", "roc_auc", "fpr_at_tpr95", "tpr_at_tpr95",
             "dedup_mcc", "dedup_pr_auc", "n_test", "n_test_dedup", "oov_seq_share", "train_sec"]
     cols = [c for c in cols if c in res.columns]   # в старых строках A/B времени обучения нет
@@ -187,8 +202,12 @@ def run_block(data, block: str, args) -> None:
         "",
         f"Сохранено: {cfg['out']}",
     ])
+    if args.full_metrics:
+        report += "\n\n" + full_metrics_report(rows)
+    if args.dataset == "datacon":
+        report = f"Датасет: {args.csv}\nРазбиения: {args.splits_dir}\n\n" + report
     print("\n" + report)
-    with open(cfg["log"], "w", encoding="utf-8") as f:
+    with open(cfg["log"], "x" if args.protect_outputs else "w", encoding="utf-8") as f:
         f.write(report + "\n")
 
 
@@ -196,10 +215,21 @@ def main():
     args = parse_args()
     if args.run_name is None and run_name(args.protocols) == "pilot_C" and args.blocks != ["main"]:
         raise ValueError("в пилоте C только основная модель: --blocks main")
-    data = load_data()
-    for block in ("main", "ngram1"):   # порядок фиксирован: сначала основная модель, проверка — в конце
-        if block in args.blocks:
-            run_block(data, block, args)
+    blocks = [block for block in ("main", "ngram1") if block in args.blocks]
+    if args.protect_outputs:
+        paths = []
+        for block in blocks:
+            cfg = block_config(block, args)
+            paths.extend([cfg["out"], cfg["log"]])
+            for protocol in args.protocols:
+                for seed in args.seeds:
+                    stem = f"{cfg['pred_prefix']}_{protocol}_seed{seed}"
+                    paths.extend([os.path.join(args.pred_dir, stem + ".csv"),
+                                  os.path.join(args.config_dir, stem + ".json")])
+        check_new_outputs(paths)
+    data = load_model_data(args)
+    for block in blocks:
+        run_block(data, block, args)
 
 
 if __name__ == "__main__":

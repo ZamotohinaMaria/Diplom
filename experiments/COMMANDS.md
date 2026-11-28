@@ -69,11 +69,11 @@ python experiments/make_splits.py
 Задача 4, модель 1: TF-IDF по n-граммам API (n = 1–3) + логистическая регрессия.
 
 ```
-python experiments/baseline_tfidf.py                                 # оба блока
-python experiments/baseline_tfidf.py --blocks ngram1                 # только проверка на 1-граммах
-python experiments/baseline_tfidf.py --protocols B --seeds 42 43     # часть разбиений
-python experiments/baseline_tfidf.py --protocols C --seeds 42 --blocks main            # пилот C
-python experiments/baseline_tfidf.py --protocols C --seeds 43 44 45 46 --blocks main --run-name series_C
+python experiments/baseline_tfidf.py --dataset malbehavd                                 # оба блока
+python experiments/baseline_tfidf.py --dataset malbehavd --blocks ngram1                 # только проверка на 1-граммах
+python experiments/baseline_tfidf.py --dataset malbehavd --protocols B --seeds 42 43     # часть разбиений
+python experiments/baseline_tfidf.py --dataset malbehavd --protocols C --seeds 42 --blocks main            # пилот C
+python experiments/baseline_tfidf.py --dataset malbehavd --protocols C --seeds 43 44 45 46 --blocks main --run-name series_C
 ```
 
 Результаты:
@@ -94,10 +94,10 @@ python experiments/baseline_tfidf.py --protocols C --seeds 43 44 45 46 --blocks 
 Задача 4, модель 2: GINE (лучшая конфигурация из НИРС, архитектура без изменений) на разбиениях A/B.
 
 ```
-python experiments/run_gine_splits.py
-python experiments/run_gine_splits.py --protocols A --seeds 42      # один прогон, чтобы оценить время
-python experiments/run_gine_splits.py --protocols C --seeds 42 --device cpu   # пилот C
-python experiments/run_gine_splits.py --protocols C --seeds 43 44 45 46 --device cpu --run-name series_C
+python experiments/run_gine_splits.py --dataset malbehavd
+python experiments/run_gine_splits.py --dataset malbehavd --protocols A --seeds 42      # один прогон, чтобы оценить время
+python experiments/run_gine_splits.py --dataset malbehavd --protocols C --seeds 42 --device cpu   # пилот C
+python experiments/run_gine_splits.py --dataset malbehavd --protocols C --seeds 43 44 45 46 --device cpu --run-name series_C
 ```
 
 Результаты:
@@ -147,8 +147,8 @@ python experiments/make_split_c.py
 Пункт 3 (неделя 2–8.11.2026), итог: таблица пилота на разбиении C.
 
 ```
-python experiments/baseline_tfidf.py --protocols C --seeds 42 --blocks main
-python experiments/run_gine_splits.py --protocols C --seeds 42 --device cpu
+python experiments/baseline_tfidf.py --dataset malbehavd --protocols C --seeds 42 --blocks main
+python experiments/run_gine_splits.py --dataset malbehavd --protocols C --seeds 42 --device cpu
 python experiments/pilot_c_table.py
 ```
 
@@ -162,7 +162,7 @@ python experiments/pilot_c_table.py
 Задача 12–13.11 (неделя 9–15.11.2026), итог: полная серия C — TF-IDF и GINE на пяти разбиениях C.
 
 ```
-python experiments/run_gine_splits.py --protocols C --seeds 43 44 45 46 --device cpu --run-name series_C
+python experiments/run_gine_splits.py --dataset malbehavd --protocols C --seeds 43 44 45 46 --device cpu --run-name series_C
 python experiments/series_c_table.py
 ```
 

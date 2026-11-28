@@ -17,8 +17,8 @@
      Средние A/B даются только для контекста: это другие разбиения и среднее по 5 seed, а не одно значение.
 
 Нужны результаты пилота:
-  python experiments/baseline_tfidf.py --protocols C --seeds 42 --blocks main
-  python experiments/run_gine_splits.py --protocols C --seeds 42 --device cpu
+  python experiments/baseline_tfidf.py --dataset malbehavd --protocols C --seeds 42 --blocks main
+  python experiments/run_gine_splits.py --dataset malbehavd --protocols C --seeds 42 --device cpu
 
 Результаты:
   derived/pilot_C_table.md    отчёт: таблица пилота, выбранные на val настройки, контекст A/B

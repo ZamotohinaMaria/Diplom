@@ -33,10 +33,11 @@ temperature scaling.
   Предсказания, веса и конфигурации от имени серии не зависят: derived/predictions/gine_{protocol}_seed{N}.csv.
 
 Запуск из корня репозитория:
-  python experiments/run_gine_splits.py
-  python experiments/run_gine_splits.py --protocols A --seeds 42      # один прогон, чтобы оценить время
-  python experiments/run_gine_splits.py --protocols C --seeds 42 --device cpu   # пилот C
-  python experiments/run_gine_splits.py --protocols C --seeds 43 44 45 46 --device cpu --run-name series_C
+  python experiments/run_gine_splits.py --dataset malbehavd
+  python experiments/run_gine_splits.py --dataset malbehavd --protocols A --seeds 42      # один прогон, чтобы оценить время
+  python experiments/run_gine_splits.py --dataset malbehavd --protocols C --seeds 42 --device cpu   # пилот C
+  python experiments/run_gine_splits.py --dataset malbehavd --protocols C --seeds 43 44 45 46 --device cpu --run-name series_C
+  python experiments/run_gine_splits.py --dataset datacon --device cpu --full-metrics
 """
 import argparse
 import os
@@ -45,11 +46,14 @@ import time
 
 import numpy as np
 import torch
+from sklearn.metrics import matthews_corrcoef
 from torch_geometric.loader import DataLoader
 
-from eval_utils import (choose_threshold_mcc, evaluate_test, results_file, run_name, load_data, load_split, merge_results,
+from eval_utils import (FULL_METRIC_FIELDS, add_dataset_args, check_new_outputs, choose_threshold_mcc,
+                        configure_dataset, evaluate_test, full_metrics_report, load_model_data, load_model_split,
+                        results_file, run_name, merge_results,
                         oov_stats, rounded, save_config, save_predictions, split_path, threshold_at_tpr)
-from log_run import DATASET_CSV, ROOT, file_sha256, tracked_run
+from log_run import ROOT, file_sha256, tracked_run
 
 GINE_DIR = os.path.join(ROOT, "my-GINE-model upgrade 1")
 sys.path.insert(0, GINE_DIR)
@@ -63,8 +67,7 @@ from utils import set_seed  # type: ignore  # noqa: E402
 
 def parse_args():
     p = argparse.ArgumentParser(description="GINE (конфигурация e40) на разбиениях A/B (и C)")
-    p.add_argument("--protocols", nargs="+", default=["A", "B"], choices=["A", "B", "C"])
-    p.add_argument("--seeds", nargs="+", type=int, default=[42, 43, 44, 45, 46])
+    add_dataset_args(p)
     # конфигурация e40 — не менять без причины, иначе это уже не «лучшая конфигурация из НИРС»
     p.add_argument("--hidden-dim", type=int, default=128)
     p.add_argument("--num-layers", type=int, default=3)
@@ -85,14 +88,19 @@ def parse_args():
                    help="имя серии: results_{имя}_gine.csv и logs/{имя}_gine.txt; без него — как раньше "
                         "(A/B — results_gine.csv, C — пилот results_pilot_C_gine.csv)")
     p.add_argument("--out", default=None, help="явный путь к файлу результатов (иначе — по имени серии)")
-    p.add_argument("--pred-dir", default=os.path.join(ROOT, "derived", "predictions"))
-    p.add_argument("--model-dir", default=os.path.join(ROOT, "derived", "gine_models"))
-    p.add_argument("--config-dir", default=os.path.join(ROOT, "derived", "configs"))
+    p.add_argument("--pred-dir")
+    p.add_argument("--model-dir")
+    p.add_argument("--config-dir")
     p.add_argument("--log", default=None, help="явный путь к отчёту (иначе — по имени серии)")
+    p.add_argument("--full-metrics", action="store_true", help="Полный набор метрик test и матрицы ошибок")
     args = p.parse_args()
+    suffix = configure_dataset(p, args)
+    args.pred_dir = args.pred_dir or os.path.join(args.output_dir, "predictions", *suffix)
+    args.model_dir = args.model_dir or os.path.join(args.output_dir, "gine_models", *suffix)
+    args.config_dir = args.config_dir or os.path.join(args.output_dir, "configs", *suffix)
     name = run_name(args.protocols, args.run_name)
     if args.out is None:
-        args.out = results_file("gine", name)
+        args.out = results_file("gine", name, args.output_dir)
     if args.log is None:   # лог A/B без имени серии называется по-старому
         args.log = os.path.join(ROOT, "experiments", "logs", f"{name}_gine.txt" if name else "run_gine_splits.txt")
     return args
@@ -100,7 +108,8 @@ def parse_args():
 
 # аргументы, которые задают только пути и состав запуска, а не модель: в settings конфигурации не попадают,
 # чтобы конфигурации разных серий с одной моделью совпадали
-NOT_SETTINGS = ("protocols", "seeds", "run_name", "out", "pred_dir", "model_dir", "config_dir", "log")
+NOT_SETTINGS = ("protocols", "seeds", "run_name", "out", "pred_dir", "model_dir", "config_dir", "log", "full_metrics",
+                "dataset", "csv", "splits_dir", "output_dir", "protect_outputs")
 
 
 def to_graphs(frame, vocab, args):
@@ -116,8 +125,8 @@ def loader(graphs, args, shuffle=False):
 def run_one(data, protocol: str, seed: int, args) -> dict:
     set_seed(seed)
     device = torch.device(args.device)
-    path = split_path(protocol, seed)
-    train, val, test = load_split(data, path)
+    path = split_path(protocol, seed, args.splits_dir)
+    train, val, test = load_model_split(data, path, seed)
 
     # словарь — только по train
     vocab = build_vocab(list(train["seq"]), min_token_freq=args.min_token_freq)
@@ -132,11 +141,19 @@ def run_one(data, protocol: str, seed: int, args) -> dict:
 
     # обучение: лучшая эпоха — по val (test в train_model не передаётся)
     t0 = time.time()
-    best_epoch, best_val = train_model(model=model, train_loader=loader(g_tr, args, shuffle=True),
-                                       val_loader=loader(g_va, args), optimizer=optimizer, device=device,
-                                       epochs=args.epochs, save_path=model_path, monitor_metric=args.select_metric)
-    train_sec = time.time() - t0
-    model.load_state_dict(torch.load(model_path, map_location=device))
+    if args.protect_outputs:
+        with open(model_path, "xb"):
+            pass
+    try:
+        best_epoch, best_val = train_model(model=model, train_loader=loader(g_tr, args, shuffle=True),
+                                           val_loader=loader(g_va, args), optimizer=optimizer, device=device,
+                                           epochs=args.epochs, save_path=model_path, monitor_metric=args.select_metric)
+        train_sec = time.time() - t0
+        model.load_state_dict(torch.load(model_path, map_location=device))
+    except BaseException:
+        if args.protect_outputs:
+            os.remove(model_path)
+        raise
 
     # калибровка и пороги — по val
     y_va, logits_va = collect_logits_labels(model, loader(g_va, args), device)
@@ -153,11 +170,13 @@ def run_one(data, protocol: str, seed: int, args) -> dict:
     row = {"model": "gine_e40", "protocol": protocol, "seed": seed, "best_epoch": best_epoch,
            f"val_{args.select_metric}_at_0.5": best_val, "temperature": temperature, "vocab_size": len(vocab),
            "thr_mcc": thr, "thr_tpr95": thr_tpr, "train_sec": round(train_sec, 1)}
-    row.update(evaluate_test(test, p_te, thr, thr_tpr))
+    if args.full_metrics:
+        row["val_mcc"] = float(matthews_corrcoef(y_va, p_va >= thr))
+    row.update(evaluate_test(test, p_te, thr, thr_tpr, full_metrics=args.full_metrics))
     row.update(oov_stats(train["seq"], test["seq"]))
 
     save_predictions(os.path.join(args.pred_dir, f"gine_{protocol}_seed{seed}.csv"),
-                     {"val": (val, p_va), "test": (test, p_te)})
+                     {"val": (val, p_va), "test": (test, p_te)}, exclusive=args.protect_outputs)
     save_config(os.path.join(args.config_dir, f"gine_{protocol}_seed{seed}.json"), {
         "model": "gine_e40", "protocol": protocol, "seed": seed,
         "split_file": os.path.relpath(path, ROOT), "split_sha256": file_sha256(path),
@@ -166,34 +185,50 @@ def run_one(data, protocol: str, seed: int, args) -> dict:
                             "temperature": float(temperature), "thr_mcc": thr, "thr_tpr95": thr_tpr},
         "vocab_size": len(vocab), "train_sec": round(train_sec, 1),
         "model_file": os.path.relpath(model_path, ROOT),
-    })
+    }, exclusive=args.protect_outputs)
     return row
 
 
 def main():
     args = parse_args()
+    if args.protect_outputs:
+        paths = [args.out, args.log]
+        for protocol in args.protocols:
+            for seed in args.seeds:
+                stem = f"gine_{protocol}_seed{seed}"
+                paths.extend([os.path.join(args.pred_dir, stem + ".csv"),
+                              os.path.join(args.config_dir, stem + ".json"),
+                              os.path.join(args.model_dir, stem + ".pt")])
+        check_new_outputs(paths)
     os.makedirs(os.path.dirname(args.log), exist_ok=True)
-    data = load_data()
+    data = load_model_data(args)
     params = {k: v for k, v in vars(args).items() if k not in NOT_SETTINGS}
+    if args.full_metrics:
+        params["full_metrics"] = True
+    if args.dataset == "datacon":
+        params["dataset"] = "datacon"
     rows = []
     for protocol in args.protocols:
         for seed in args.seeds:
             print(f"\n=== GINE | protocol {protocol} | seed {seed} ===")
             with tracked_run("run_gine_splits.py", params=params, seed=seed, log_path=args.log,
-                             split_file=split_path(protocol, seed), dataset_path=DATASET_CSV,
+                             split_file=split_path(protocol, seed, args.splits_dir), dataset_path=args.csv,
                              notes=f"protocol={protocol}") as run:
                 row = run_one(data, protocol, seed, args)
                 rows.append(row)
-                run.set(metrics=rounded({k: row[k] for k in ("best_epoch", "mcc", "f1", "pr_auc", "roc_auc",
-                                                             "fpr_at_tpr95", "dedup_mcc", "dedup_pr_auc",
-                                                             "train_sec")}),
+                keys = ("best_epoch", "mcc", "f1", "pr_auc", "roc_auc", "fpr_at_tpr95", "dedup_mcc",
+                        "dedup_pr_auc", "train_sec")
+                metrics = rounded({k: row[k] for k in keys})
+                if args.full_metrics:
+                    metrics.update({k: row[k] for k in FULL_METRIC_FIELDS})
+                run.set(metrics=metrics,
                         notes=f"protocol={protocol}; model={os.path.relpath(args.model_dir, ROOT)}"
                               f"/gine_{protocol}_seed{seed}.pt")
             print(f"{protocol} seed={seed}: best_epoch={row['best_epoch']} test MCC={row['mcc']:.4f} "
                   f"PR-AUC={row['pr_auc']:.4f} FPR@TPR95={row['fpr_at_tpr95']:.4f} | "
                   f"dedup MCC={row['dedup_mcc']:.4f} | {row['train_sec']:.0f} c")
 
-    res = merge_results(args.out, rows)
+    res = merge_results(args.out, rows, exclusive=args.protect_outputs)
     cols = ["protocol", "seed", "best_epoch", "mcc", "f1", "pr_auc", "roc_auc", "fpr_at_tpr95", "tpr_at_tpr95",
             "dedup_mcc", "dedup_pr_auc", "n_test", "n_test_dedup", "vocab_size", "oov_seq_share", "train_sec"]
     report = "\n".join([
@@ -216,8 +251,12 @@ def main():
         "",
         f"Сохранено: {args.out}",
     ])
+    if args.full_metrics:
+        report += "\n\n" + full_metrics_report(rows)
+    if args.dataset == "datacon":
+        report = f"Датасет: {args.csv}\nРазбиения: {args.splits_dir}\n\n" + report
     print("\n" + report)
-    with open(args.log, "w", encoding="utf-8") as f:
+    with open(args.log, "x" if args.protect_outputs else "w", encoding="utf-8") as f:
         f.write(report + "\n")
 
 

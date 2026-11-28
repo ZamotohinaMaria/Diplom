@@ -202,7 +202,7 @@ def main():
         if warnings:
             print("ВНИМАНИЕ: не у всех моделей 5 seed:\n" + "\n".join(warnings))
         print("Проверка на 1-граммах: " + ("добавлена в отчёт" if ngram1_block else
-                                           "нет файла результатов (python experiments/baseline_tfidf.py "
+                                           "нет файла результатов (python experiments/baseline_tfidf.py --dataset malbehavd "
                                            "--blocks ngram1)"))
         print(f"Отчёт: {os.path.relpath(md_path, ROOT)}")
         print(f"Числа без округления: {os.path.relpath(os.path.join(args.out_dir, 'h1_table.csv'), ROOT)}, "

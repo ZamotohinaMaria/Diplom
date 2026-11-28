@@ -30,15 +30,15 @@
    python experiments/audit_duplicates.py
    python experiments/leak_check.py
    python experiments/make_splits.py
-   python experiments/baseline_tfidf.py
-   python experiments/run_gine_splits.py
+   python experiments/baseline_tfidf.py --dataset malbehavd
+   python experiments/run_gine_splits.py --dataset malbehavd
    python experiments/h1_table.py
    python experiments/make_split_c.py
-   python experiments/baseline_tfidf.py --protocols C --seeds 42 --blocks main
-   python experiments/run_gine_splits.py --protocols C --seeds 42 --device cpu
+   python experiments/baseline_tfidf.py --dataset malbehavd --protocols C --seeds 42 --blocks main
+   python experiments/run_gine_splits.py --dataset malbehavd --protocols C --seeds 42 --device cpu
    python experiments/pilot_c_table.py
-   python experiments/baseline_tfidf.py --protocols C --seeds 43 44 45 46 --blocks main --run-name series_C
-   python experiments/run_gine_splits.py --protocols C --seeds 43 44 45 46 --device cpu --run-name series_C
+   python experiments/baseline_tfidf.py --dataset malbehavd --protocols C --seeds 43 44 45 46 --blocks main --run-name series_C
+   python experiments/run_gine_splits.py --dataset malbehavd --protocols C --seeds 43 44 45 46 --device cpu --run-name series_C
    python experiments/series_c_table.py
    python experiments/series_c_errors.py
    ```

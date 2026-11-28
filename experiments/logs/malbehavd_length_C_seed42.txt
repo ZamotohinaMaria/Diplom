@@ -1,0 +1,12 @@
+Датасет: C:\Users\Marishka\Desktop\code\Diplom\MalbehavD-V1-main\MalBehavD-V1-dataset.csv
+SHA-256 CSV: 1e39c43a014e9b4ee56766ad6bb367ffe8ec4316eb0be75eb182c3b2d15f6364
+Разбиение: C:\Users\Marishka\Desktop\code\Diplom\derived\splits\C_seed42.json
+SHA-256 JSON: 57d83fa3ba779166ecc791424d7ecb3de84f5db38b3d59b4dbd277e78774b36d
+Условия изоляции протокола C, seed=42
+Строки train/val/test: 1534/512/512
+Модель: StandardScaler + LogisticRegression (C=1.0, max_iter=5000), признак: seq_len
+Порог по MCC на val: 0.4815626604388995
+MCC на val: 0.172194
+Уникальных трасс в test: 322
+Предсказания: C:\Users\Marishka\Desktop\code\Diplom\derived\predictions\length_C_seed42.csv
+Отчёт: C:\Users\Marishka\Desktop\code\Diplom\experiments\logs\malbehavd_length_C_seed42.txt

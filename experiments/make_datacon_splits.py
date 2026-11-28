@@ -42,14 +42,14 @@ def parse_args():
     return args
 
 
-def load_datacon_hashes(csv_path):
+def load_datacon_hashes(csv_path, *, include_sequences=False):
     df = pd.read_csv(csv_path, dtype=str, keep_default_na=False)
     if "sha256" not in df or "labels" not in df or not api_columns(df):
         raise ValueError("Ожидается CSV со столбцами sha256, labels и позициями вызовов API")
     if set(df["labels"]) != {"0", "1"}:
         raise ValueError("В датасете должны присутствовать оба класса с метками 0 и 1")
 
-    hashes = build_hashes(df)
+    hashes = build_hashes(df, include_sequences=include_sequences)
     if (hashes["seq_len"] == 0).any():
         raise ValueError("Во входном CSV есть пустые API-трассы")
     if hashes.groupby("seq_hash")["label"].nunique().gt(1).any():

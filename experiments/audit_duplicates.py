@@ -40,16 +40,19 @@ def row_sequence(values) -> list:
     return [str(v) for v in values if isinstance(v, str) and v.strip() != ""]
 
 
-def build_hashes(df: pd.DataFrame) -> pd.DataFrame:
+def build_hashes(df: pd.DataFrame, *, include_sequences=False) -> pd.DataFrame:
     cols = api_columns(df)
     seqs = [row_sequence(row) for row in df[cols].values]
-    return pd.DataFrame({
+    hashes = pd.DataFrame({
         "row_idx": range(len(df)),
         "sha256_file": df["sha256"].values,
         "label": df["labels"].astype(int).values,
         "seq_hash": [hashlib.sha256(" ".join(s).encode("utf-8")).hexdigest() for s in seqs],
         "seq_len": [len(s) for s in seqs],
     })
+    if include_sequences:
+        hashes["seq"] = seqs
+    return hashes
 
 
 def summary_table(h: pd.DataFrame) -> pd.DataFrame:

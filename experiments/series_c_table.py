@@ -27,8 +27,8 @@
 
 Нужны результаты:
   пилот  — derived/results_pilot_C_{tfidf,gine}.csv (уже есть)
-  серия  — python experiments/baseline_tfidf.py --protocols C --seeds 43 44 45 46 --blocks main --run-name series_C
-           python experiments/run_gine_splits.py --protocols C --seeds 43 44 45 46 --device cpu --run-name series_C
+  серия  — python experiments/baseline_tfidf.py --dataset malbehavd --protocols C --seeds 43 44 45 46 --blocks main --run-name series_C
+           python experiments/run_gine_splits.py --dataset malbehavd --protocols C --seeds 43 44 45 46 --device cpu --run-name series_C
   Имена серий — параметры --pilot-name (по умолчанию pilot_C) и --run-name (по умолчанию series_C).
 
 Результаты:

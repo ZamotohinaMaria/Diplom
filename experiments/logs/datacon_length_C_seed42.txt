@@ -1,0 +1,12 @@
+Датасет: C:\Users\Marishka\Desktop\code\Diplom\derived\datacon\datacon_clean_no_conflicts.csv
+SHA-256 CSV: b62036e5258ec6dc10527d9c690496e39e9997bbb5eb98ac2b99cdc9e40063fe
+Разбиение: C:\Users\Marishka\Desktop\code\Diplom\derived\datacon\splits\C_seed42.json
+SHA-256 JSON: 631c892793abeb0dd794cdc5a69d36031bbe21804723d3276d179177b013daa6
+Условия изоляции протокола C, seed=42
+Строки train/val/test: 16793/5598/5598
+Модель: StandardScaler + LogisticRegression (C=1.0, max_iter=5000), признак: seq_len
+Порог по MCC на val: 0.33096901780810606
+MCC на val: 0.280393
+Уникальных трасс в test: 1830
+Предсказания: C:\Users\Marishka\Desktop\code\Diplom\derived\datacon\predictions\length_C_seed42.csv
+Отчёт: C:\Users\Marishka\Desktop\code\Diplom\experiments\logs\datacon_length_C_seed42.txt
