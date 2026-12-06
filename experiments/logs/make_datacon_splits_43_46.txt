@@ -1,0 +1,26 @@
+Датасет: derived\datacon\datacon_clean_no_conflicts.csv
+SHA-256 CSV: b62036e5258ec6dc10527d9c690496e39e9997bbb5eb98ac2b99cdc9e40063fe
+DataCon clean: группировка по точным API-трассам, SHA-256 файлов уникальны.
+Целевые доли train/val/test: 60/20/20. Все индексы относятся к входному CSV.
+Для каждого seed проверено полное покрытие строк. Общих трасс и SHA-256 между частями: 0.
+
+ seed  part  rows  benign  malware  unique_traces
+   43 train 16793   10929     5864           5487
+   43   val  5598    3643     1955           1830
+   43  test  5598    3643     1955           1831
+   44 train 16793   10929     5864           5491
+   44   val  5598    3643     1955           1830
+   44  test  5598    3643     1955           1827
+   45 train 16793   10929     5864           5488
+   45   val  5598    3643     1955           1831
+   45  test  5598    3643     1955           1829
+   46 train 16793   10929     5864           5490
+   46   val  5598    3643     1955           1830
+   46  test  5598    3643     1955           1828
+
+Файлы разбиений:
+derived\datacon\splits\C_seed43.json
+derived\datacon\splits\C_seed44.json
+derived\datacon\splits\C_seed45.json
+derived\datacon\splits\C_seed46.json
+Отчёт: experiments\logs\make_datacon_splits_43_46.txt
