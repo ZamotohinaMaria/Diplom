@@ -1,0 +1,52 @@
+{
+  "model": "tfidf_logreg",
+  "protocol": "C",
+  "seed": 42,
+  "split_file": "derived\\datacon\\splits\\C_seed42.json",
+  "split_sha256": "631c892793abeb0dd794cdc5a69d36031bbe21804723d3276d179177b013daa6",
+  "settings": {
+    "ngram_range": [
+      1,
+      3
+    ],
+    "token_pattern": "\\S+",
+    "lowercase": false,
+    "sublinear_tf": true,
+    "C_grid": [
+      0.01,
+      0.1,
+      1.0,
+      10.0,
+      100.0,
+      1000.0,
+      10000.0
+    ],
+    "max_iter": 5000,
+    "select_C": "max MCC on val",
+    "threshold": "max MCC on val; TPR=0.95 on val",
+    "raw_csv": "derived\\datacon\\datacon_raw.csv",
+    "raw_csv_sha256": "5228debb8dd869e783179c8327d76958f5f0e33d89d020f17fd04af881372bf6",
+    "service_prefix": "Fake_",
+    "service_exact_names": [
+      "AnalyzeStart",
+      "AnalyzeStop",
+      "TooManyBehavior",
+      "TryToAnalyze",
+      "UnpackSelf"
+    ],
+    "deduplication": "first_test_row_per_clean_trace"
+  },
+  "raw_unique_traces_by_part": {
+    "train": 6464,
+    "val": 2174,
+    "test": 2209
+  },
+  "selected_on_val": {
+    "C": 100.0,
+    "val_mcc": 0.9421024921650168,
+    "thr_mcc": 0.6384213678147694,
+    "thr_tpr95": 0.7830163306514549
+  },
+  "n_features": 21187,
+  "train_sec": 12.4
+}

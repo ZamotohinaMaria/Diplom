@@ -1,0 +1,33 @@
+{
+  "model": "gine_e40",
+  "protocol": "C",
+  "seed": 45,
+  "split_file": "derived\\splits\\C_seed45.json",
+  "split_sha256": "bb3099ebfe9b40c81cd41689ee9f1e993507634ac5e154ae9814308c4ce9991a",
+  "settings": {
+    "hidden_dim": 128,
+    "num_layers": 3,
+    "dropout": 0.3,
+    "batch_size": 64,
+    "epochs": 40,
+    "lr": 0.001,
+    "weight_decay": 0.0001,
+    "max_seq_len": 400,
+    "min_token_freq": 1,
+    "undirected": true,
+    "add_skip_edges": false,
+    "calibration": "temperature",
+    "select_metric": "mcc",
+    "device": "cpu"
+  },
+  "selected_on_val": {
+    "best_epoch": 6,
+    "val_mcc_at_0.5": 0.9105390378217908,
+    "temperature": 0.7513510584831238,
+    "thr_mcc": 0.5300910472869873,
+    "thr_tpr95": 0.20311856269836426
+  },
+  "vocab_size": 286,
+  "train_sec": 32.3,
+  "model_file": "derived\\gine_models\\malbehavd_reverse_C\\gine_C_seed45.pt"
+}

@@ -44,15 +44,22 @@ derived/configs/{tfidf,tfidf_ngram1}_{protocol}_seed{N}.json.
   python experiments/baseline_tfidf.py --dataset datacon --full-metrics
 """
 import argparse
+import hashlib
+import json
 import os
+from pathlib import Path
+import random
 import sys
 import time
 
 import numpy as np
+import pandas as pd
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import matthews_corrcoef
 
+from audit_duplicates import build_hashes
+from convert_datacon import SERVICE_APIS, is_service
 from eval_utils import (FULL_METRIC_FIELDS, add_dataset_args, check_new_outputs, choose_threshold_mcc,
                         configure_dataset, evaluate_test, full_metrics_report, load_model_data, load_model_split,
                         results_file, run_name, merge_results,
@@ -71,12 +78,27 @@ def parse_args():
     p.add_argument("--pred-dir")
     p.add_argument("--config-dir")
     p.add_argument("--full-metrics", action="store_true", help="Полный набор метрик test и матрицы ошибок")
+    ablation = p.add_mutually_exclusive_group()
+    ablation.add_argument("--shuffle-api", action="store_true",
+                          help="MalBehavD-V1, C: воспроизводимо перемешать позиции API")
+    ablation.add_argument("--keep-datacon-markers", action="store_true",
+                          help="DataCon, C: использовать raw-трассы на строках и разбиении clean")
     p.add_argument("--run-name", default=None,
                    help="имя серии: results_{имя}_tfidf.csv и logs/{имя}_tfidf.txt; без него — как раньше "
                         "(A/B — results_tfidf.csv, C — пилот results_pilot_C_tfidf.csv)")
     args = p.parse_args()
+    if args.shuffle_api or args.keep_datacon_markers:
+        dataset = "malbehavd" if args.shuffle_api else "datacon"
+        if args.dataset != dataset or args.protocols not in (None, ["C"]):
+            p.error(f"Этот вариант требует --dataset {dataset} --protocols C")
+        args.protocols = ["C"]
+        args.full_metrics = True
+        args.run_name = args.run_name or ("malbehavd_shuffle_C" if args.shuffle_api else "datacon_markers_C")
     suffix = configure_dataset(p, args)
-    args.blocks = args.blocks or (["main"] if args.dataset == "datacon" else ["main", "ngram1"])
+    args.blocks = args.blocks or (["main"] if args.dataset == "datacon" or args.shuffle_api else ["main", "ngram1"])
+    if args.shuffle_api or args.keep_datacon_markers:
+        if args.blocks != ["main"] or args.ngram_max != 3:
+            p.error("Для дополнительной проверки укажи --blocks main --ngram-max 3")
     args.pred_dir = args.pred_dir or os.path.join(args.output_dir, "predictions", *suffix)
     args.config_dir = args.config_dir or os.path.join(args.output_dir, "configs", *suffix)
     return args
@@ -118,9 +140,57 @@ def fit_one(train, val, ngram_max: int, seed: int):
     return vec, best
 
 
+def shuffle_sequences(frame, seed: int):
+    permutations = {}
+
+    def shuffle(seq):
+        # Одна перестановка на мультимножество токенов. Она обратима,
+        # поэтому разные трассы с одинаковым составом не склеиваются.
+        composition = tuple(sorted(seq))
+        if composition not in permutations:
+            key = json.dumps([seed, composition], ensure_ascii=False).encode("utf-8")
+            positions = list(range(len(seq)))
+            random.Random(int.from_bytes(hashlib.sha256(key).digest(), "big")).shuffle(positions)
+            permutations[composition] = positions
+        return [seq[index] for index in permutations[composition]]
+
+    return frame.assign(seq=frame["seq"].map(shuffle))
+
+
+def align_datacon_raw(clean, csv_path: Path):
+    raw = pd.read_csv(csv_path, dtype=str, keep_default_na=False)
+    if raw["sha256"].duplicated().any():
+        raise ValueError(f"{csv_path}: повторяющиеся SHA-256 файлов")
+    # Порядок индексов и набор записей берутся из clean, после исключения конфликтов.
+    raw = raw.set_index("sha256").loc[clean["sha256_file"].tolist()].reset_index()
+    hashes = build_hashes(raw, include_sequences=True).set_index("row_idx")
+    if not np.array_equal(hashes["label"], clean["label"]):
+        raise ValueError("Метки файлов raw и clean расходятся")
+    projected = hashes["seq"].map(lambda seq: [api for api in seq if not is_service(api)])
+    if not projected.equals(clean["seq"]):
+        raise ValueError("Удаление зафиксированных маркеров raw не воспроизводит последовательности clean")
+    return clean.assign(raw_seq=hashes["seq"], raw_seq_hash=hashes["seq_hash"])
+
+
 def run_one(data, protocol: str, seed: int, cfg: dict, args) -> dict:
     path = split_path(protocol, seed, args.splits_dir)
     train, val, test = load_model_split(data, path, seed)
+    raw_trace_counts = {}
+    if args.shuffle_api:
+        shuffled = shuffle_sequences(data, seed)
+        train, val, test = (shuffled.loc[frame.index] for frame in (train, val, test))
+    if args.keep_datacon_markers:
+        # load_model_split уже проверил группы clean. Проверяем также группы raw.
+        seen = set()
+        for name, frame in zip(("train", "val", "test"), (train, val, test)):
+            hashes = set(frame["raw_seq_hash"])
+            if seen.intersection(hashes):
+                raise ValueError(f"seed={seed}: пересечение raw-трасс в части {name}")
+            seen.update(hashes)
+            raw_trace_counts[name] = len(hashes)
+        # Сохраняем seq_hash clean, чтобы обе оценки брали одних и тех же
+        # представителей групп, даже когда raw-версии этих строк различаются.
+        train, val, test = (frame.assign(seq=frame["raw_seq"]) for frame in (train, val, test))
     # время обучения — вместе с подбором C по val (все значения сетки)
     t0 = time.time()
     vec, best = fit_one(train, val, cfg["ngram_max"], seed)
@@ -146,7 +216,9 @@ def run_one(data, protocol: str, seed: int, cfg: dict, args) -> dict:
         "split_file": os.path.relpath(path, ROOT), "split_sha256": file_sha256(path),
         "settings": {"ngram_range": [1, cfg["ngram_max"]], "token_pattern": r"\S+", "lowercase": False,
                      "sublinear_tf": True, "C_grid": C_GRID, "max_iter": 5000,
-                     "select_C": "max MCC on val", "threshold": "max MCC on val; TPR=0.95 on val"},
+                     "select_C": "max MCC on val", "threshold": "max MCC on val; TPR=0.95 on val",
+                     **args.ablation},
+        **({"raw_unique_traces_by_part": raw_trace_counts} if raw_trace_counts else {}),
         "selected_on_val": {"C": best["C"], "val_mcc": float(best["val_mcc"]),
                             "thr_mcc": thr, "thr_tpr95": thr_tpr},
         "n_features": len(vec.vocabulary_), "train_sec": round(train_sec, 1),
@@ -162,7 +234,8 @@ def run_block(data, block: str, args) -> None:
     for protocol in args.protocols:
         for seed in args.seeds:
             params = {"block": block, "ngram_range": [1, cfg["ngram_max"]], "C_grid": C_GRID,
-                      "select": "val MCC", "threshold": "val MCC", "sublinear_tf": True}
+                      "select": "val MCC", "threshold": "val MCC", "sublinear_tf": True,
+                      **args.ablation}
             if args.full_metrics:
                 params["full_metrics"] = True
             if args.dataset == "datacon":
@@ -206,6 +279,8 @@ def run_block(data, block: str, args) -> None:
         report += "\n\n" + full_metrics_report(rows)
     if args.dataset == "datacon":
         report = f"Датасет: {args.csv}\nРазбиения: {args.splits_dir}\n\n" + report
+    if args.ablation:
+        report = "Параметры проверки: " + json.dumps(args.ablation, ensure_ascii=False) + "\n\n" + report
     print("\n" + report)
     with open(cfg["log"], "x" if args.protect_outputs else "w", encoding="utf-8") as f:
         f.write(report + "\n")
@@ -228,6 +303,19 @@ def main():
                                   os.path.join(args.config_dir, stem + ".json")])
         check_new_outputs(paths)
     data = load_model_data(args)
+    args.ablation = {}
+    if args.shuffle_api:
+        args.ablation = {"shuffle_api": "sha256_seed_and_sorted_tokens_position_permutation"}
+    if args.keep_datacon_markers:
+        raw_path = args.csv.with_name("datacon_raw.csv")
+        data = align_datacon_raw(data, raw_path)
+        args.ablation = {
+            "raw_csv": os.path.relpath(raw_path, ROOT),
+            "raw_csv_sha256": file_sha256(raw_path),
+            "service_prefix": "Fake_",
+            "service_exact_names": sorted(SERVICE_APIS),
+            "deduplication": "first_test_row_per_clean_trace",
+        }
     for block in blocks:
         run_block(data, block, args)
 

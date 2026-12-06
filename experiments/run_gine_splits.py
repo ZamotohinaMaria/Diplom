@@ -65,9 +65,7 @@ from trainer import (collect_logits_labels, fit_temperature_scaler,  # type: ign
 from utils import set_seed  # type: ignore  # noqa: E402
 
 
-def parse_args():
-    p = argparse.ArgumentParser(description="GINE (конфигурация e40) на разбиениях A/B (и C)")
-    add_dataset_args(p)
+def add_gine_model_args(p):
     # конфигурация e40 — не менять без причины, иначе это уже не «лучшая конфигурация из НИРС»
     p.add_argument("--hidden-dim", type=int, default=128)
     p.add_argument("--num-layers", type=int, default=3)
@@ -84,6 +82,12 @@ def parse_args():
     p.add_argument("--select-metric", choices=["mcc", "f1"], default="mcc",
                    help="метрика на val для выбора эпохи (порог для отчёта всегда по MCC на val)")
     p.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
+
+
+def parse_args():
+    p = argparse.ArgumentParser(description="GINE (конфигурация e40) на разбиениях A/B (и C)")
+    add_dataset_args(p)
+    add_gine_model_args(p)
     p.add_argument("--run-name", default=None,
                    help="имя серии: results_{имя}_gine.csv и logs/{имя}_gine.txt; без него — как раньше "
                         "(A/B — results_gine.csv, C — пилот results_pilot_C_gine.csv)")
@@ -122,22 +126,20 @@ def loader(graphs, args, shuffle=False):
     return DataLoader(graphs, batch_size=args.batch_size, shuffle=shuffle)
 
 
-def run_one(data, protocol: str, seed: int, args) -> dict:
+def fit_gine(train, val, seed: int, args, model_path):
+    """Обучить и откалибровать GINE по исходным train и val."""
     set_seed(seed)
     device = torch.device(args.device)
-    path = split_path(protocol, seed, args.splits_dir)
-    train, val, test = load_model_split(data, path, seed)
 
     # словарь — только по train
     vocab = build_vocab(list(train["seq"]), min_token_freq=args.min_token_freq)
-    g_tr, g_va, g_te = to_graphs(train, vocab, args), to_graphs(val, vocab, args), to_graphs(test, vocab, args)
+    g_tr, g_va = to_graphs(train, vocab, args), to_graphs(val, vocab, args)
 
     model = GINEMalwareClassifier(num_node_features=g_tr[0].num_node_features, edge_dim=g_tr[0].edge_attr.size(1),
                                   hidden_dim=args.hidden_dim, num_layers=args.num_layers, num_classes=2,
                                   dropout=args.dropout).to(device)
     optimizer = torch.optim.Adam(model.parameters(), lr=args.lr, weight_decay=args.weight_decay)
-    os.makedirs(args.model_dir, exist_ok=True)
-    model_path = os.path.join(args.model_dir, f"gine_{protocol}_seed{seed}.pt")
+    os.makedirs(os.path.dirname(model_path), exist_ok=True)
 
     # обучение: лучшая эпоха — по val (test в train_model не передаётся)
     t0 = time.time()
@@ -159,17 +161,34 @@ def run_one(data, protocol: str, seed: int, args) -> dict:
     y_va, logits_va = collect_logits_labels(model, loader(g_va, args), device)
     temperature = fit_temperature_scaler(logits_va, y_va, device) if args.calibration == "temperature" else 1.0
     p_va = probs_from_logits(logits_va, temperature)
+    fit_details = {"best_epoch": int(best_epoch), f"val_{args.select_metric}_at_0.5": float(best_val),
+                   "temperature": float(temperature), "train_sec": train_sec}
+    return model, vocab, p_va, fit_details
+
+
+def predict_gine(model, vocab, test, temperature, args):
+    graphs = to_graphs(test, vocab, args)
+    y_test, logits = collect_logits_labels(model, loader(graphs, args), torch.device(args.device))
+    if not np.array_equal(y_test, test["label"].to_numpy()):
+        raise ValueError("Порядок строк при классификации GINE нарушен")
+    return probs_from_logits(logits, temperature)
+
+
+def run_one(data, protocol: str, seed: int, args) -> dict:
+    path = split_path(protocol, seed, args.splits_dir)
+    train, val, test = load_model_split(data, path, seed)
+    model_path = os.path.join(args.model_dir, f"gine_{protocol}_seed{seed}.pt")
+    model, vocab, p_va, details = fit_gine(train, val, seed, args, model_path)
+    y_va = val["label"].to_numpy()
     thr = choose_threshold_mcc(y_va, p_va)
     thr_tpr = threshold_at_tpr(y_va, p_va)
 
     # test — один раз, когда всё выбрано
-    y_te, logits_te = collect_logits_labels(model, loader(g_te, args), device)
-    assert np.array_equal(y_te, test["label"].to_numpy()), "порядок test нарушен"
-    p_te = probs_from_logits(logits_te, temperature)
+    p_te = predict_gine(model, vocab, test, details["temperature"], args)
 
-    row = {"model": "gine_e40", "protocol": protocol, "seed": seed, "best_epoch": best_epoch,
-           f"val_{args.select_metric}_at_0.5": best_val, "temperature": temperature, "vocab_size": len(vocab),
-           "thr_mcc": thr, "thr_tpr95": thr_tpr, "train_sec": round(train_sec, 1)}
+    details["train_sec"] = round(details["train_sec"], 1)
+    row = {"model": "gine_e40", "protocol": protocol, "seed": seed, **details, "vocab_size": len(vocab),
+           "thr_mcc": thr, "thr_tpr95": thr_tpr}
     if args.full_metrics:
         row["val_mcc"] = float(matthews_corrcoef(y_va, p_va >= thr))
     row.update(evaluate_test(test, p_te, thr, thr_tpr, full_metrics=args.full_metrics))
@@ -181,9 +200,9 @@ def run_one(data, protocol: str, seed: int, args) -> dict:
         "model": "gine_e40", "protocol": protocol, "seed": seed,
         "split_file": os.path.relpath(path, ROOT), "split_sha256": file_sha256(path),
         "settings": {k: v for k, v in vars(args).items() if k not in NOT_SETTINGS},
-        "selected_on_val": {"best_epoch": int(best_epoch), f"val_{args.select_metric}_at_0.5": float(best_val),
-                            "temperature": float(temperature), "thr_mcc": thr, "thr_tpr95": thr_tpr},
-        "vocab_size": len(vocab), "train_sec": round(train_sec, 1),
+        "selected_on_val": {k: v for k, v in details.items() if k != "train_sec"} | {
+            "thr_mcc": thr, "thr_tpr95": thr_tpr},
+        "vocab_size": len(vocab), "train_sec": details["train_sec"],
         "model_file": os.path.relpath(model_path, ROOT),
     }, exclusive=args.protect_outputs)
     return row

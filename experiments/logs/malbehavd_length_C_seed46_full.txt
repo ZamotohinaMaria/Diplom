@@ -1,0 +1,52 @@
+Датасет: C:\Users\Marishka\Desktop\code\Diplom\MalbehavD-V1-main\MalBehavD-V1-dataset.csv
+SHA-256 CSV: 1e39c43a014e9b4ee56766ad6bb367ffe8ec4316eb0be75eb182c3b2d15f6364
+Разбиение: derived\splits\C_seed46.json
+SHA-256 JSON: 9a0c2a8b778a21a0ddf38e2a3fb86f7c03fdb780f949df1343a09d8cc2c01ca2
+Условия изоляции протокола C, seed=46
+Строки train/val/test: 1534/512/512
+Модель: StandardScaler + LogisticRegression (C=1.0, max_iter=5000), признак: seq_len
+Порог по MCC на val: 0.44034368995916989
+MCC на val: 0.128024
+Уникальных трасс в test: 321
+Предсказания: C:\Users\Marishka\Desktop\code\Diplom\derived\predictions\length_C_seed46_full.csv
+Отчёт: C:\Users\Marishka\Desktop\code\Diplom\experiments\logs\malbehavd_length_C_seed46_full.txt
+
+Полные метрики (val_mcc — MCC на val, dedup_* — одна строка на точную трассу в test).
+Матрица TN/FP/FN/TP и пороговые метрики используют thr_mcc.
+FPR/TPR@TPR95 используют thr_tpr95, выбранный на val.
+                           C seed=46
+val_mcc                   0.12802446
+thr_mcc                   0.44034369
+thr_tpr95                 0.45275595
+n_test                           512
+n_test_dedup                     321
+mcc                       0.08863232
+f1                        0.66934404
+pr_auc                    0.52559968
+roc_auc                   0.46041107
+fpr_at_tpr95              0.91796875
+tpr_at_tpr95              0.92578125
+accuracy                  0.51757812
+balanced_accuracy         0.51757812
+precision                 0.50916497
+recall                     0.9765625
+specificity               0.05859375
+tn                                15
+fp                               241
+fn                                 6
+tp                               250
+dedup_mcc               0.0029642525
+dedup_f1                  0.46115288
+dedup_pr_auc              0.23660289
+dedup_roc_auc              0.3207422
+dedup_fpr_at_tpr95         0.9103139
+dedup_tpr_at_tpr95        0.82653061
+dedup_accuracy            0.33021807
+dedup_balanced_accuracy   0.50077789
+dedup_precision           0.30564784
+dedup_recall              0.93877551
+dedup_specificity        0.062780269
+dedup_tn                          14
+dedup_fp                         209
+dedup_fn                           6
+dedup_tp                          92

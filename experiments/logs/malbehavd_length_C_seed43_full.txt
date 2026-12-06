@@ -1,0 +1,52 @@
+Датасет: C:\Users\Marishka\Desktop\code\Diplom\MalbehavD-V1-main\MalBehavD-V1-dataset.csv
+SHA-256 CSV: 1e39c43a014e9b4ee56766ad6bb367ffe8ec4316eb0be75eb182c3b2d15f6364
+Разбиение: derived\splits\C_seed43.json
+SHA-256 JSON: 7d09290892c63e2acef932a4f26a292ea5d5e7c708dbb4f57362ae045a5c9d8a
+Условия изоляции протокола C, seed=43
+Строки train/val/test: 1535/511/512
+Модель: StandardScaler + LogisticRegression (C=1.0, max_iter=5000), признак: seq_len
+Порог по MCC на val: 0.50828068425219963
+MCC на val: 0.169167
+Уникальных трасс в test: 322
+Предсказания: C:\Users\Marishka\Desktop\code\Diplom\derived\predictions\length_C_seed43_full.csv
+Отчёт: C:\Users\Marishka\Desktop\code\Diplom\experiments\logs\malbehavd_length_C_seed43_full.txt
+
+Полные метрики (val_mcc — MCC на val, dedup_* — одна строка на точную трассу в test).
+Матрица TN/FP/FN/TP и пороговые метрики используют thr_mcc.
+FPR/TPR@TPR95 используют thr_tpr95, выбранный на val.
+                          C seed=43
+val_mcc                  0.16916684
+thr_mcc                  0.50828068
+thr_tpr95                0.47472439
+n_test                          512
+n_test_dedup                    322
+mcc                     0.020646532
+f1                       0.41491841
+pr_auc                   0.49760139
+roc_auc                  0.45355988
+fpr_at_tpr95             0.91796875
+tpr_at_tpr95              0.9296875
+accuracy                 0.50976562
+balanced_accuracy        0.50976562
+precision                0.51445087
+recall                   0.34765625
+specificity                0.671875
+tn                              172
+fp                               84
+fn                              167
+tp                               89
+dedup_mcc                -0.1162819
+dedup_f1                  0.1978022
+dedup_pr_auc             0.25982683
+dedup_roc_auc            0.33254373
+dedup_fpr_at_tpr95       0.91071429
+dedup_tpr_at_tpr95       0.81632653
+dedup_accuracy           0.54658385
+dedup_balanced_accuracy  0.44451531
+dedup_precision          0.21428571
+dedup_recall             0.18367347
+dedup_specificity        0.70535714
+dedup_tn                        158
+dedup_fp                         66
+dedup_fn                         80
+dedup_tp                         18

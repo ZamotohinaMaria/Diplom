@@ -1,0 +1,36 @@
+{
+  "model": "tfidf_logreg_ngram1",
+  "protocol": "C",
+  "seed": 44,
+  "split_file": "derived\\datacon\\splits\\C_seed44.json",
+  "split_sha256": "af49800dee13a11207b60562f8b30efc84582983d7097084ee33880b09481a52",
+  "settings": {
+    "ngram_range": [
+      1,
+      1
+    ],
+    "token_pattern": "\\S+",
+    "lowercase": false,
+    "sublinear_tf": true,
+    "C_grid": [
+      0.01,
+      0.1,
+      1.0,
+      10.0,
+      100.0,
+      1000.0,
+      10000.0
+    ],
+    "max_iter": 5000,
+    "select_C": "max MCC on val",
+    "threshold": "max MCC on val; TPR=0.95 on val"
+  },
+  "selected_on_val": {
+    "C": 1.0,
+    "val_mcc": 0.8682494587162117,
+    "thr_mcc": 0.5390273695452069,
+    "thr_tpr95": 0.2610046571872833
+  },
+  "n_features": 81,
+  "train_sec": 6.5
+}

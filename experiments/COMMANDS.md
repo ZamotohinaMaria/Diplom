@@ -217,6 +217,22 @@ python experiments/describe_datacon.py
 - `experiments/logs/describe_datacon.txt то же`
 - `текстом`
 
+## Дополнительные проверки по протоколу C
+
+Запускать из корня проекта. Пороги выбираются на val. Сравнение парное по seed.
+
+```
+python experiments/run_gine_splits.py --dataset malbehavd --protocols C --seeds 42 43 44 45 46 --device cpu --undirected --full-metrics --run-name malbehavd_reverse_C
+python experiments/baseline_tfidf.py --dataset malbehavd --protocols C --seeds 42 43 44 --blocks main --shuffle-api --full-metrics --run-name malbehavd_shuffle_C
+python experiments/baseline_tfidf.py --dataset datacon --protocols C --seeds 42 --blocks main --keep-datacon-markers --full-metrics --run-name datacon_markers_C
+```
+
+- **Обратные рёбра.** К прямым рёбрам между соседними вызовами добавляются обратные. Сравнение с готовой GINE на прямых рёбрах для seed 42–46.
+- **Порядок вызовов.** Новая модель TF-IDF 1–3 обучается на перемешанных train, val и test. На каждом seed используется одна детерминированная перестановка позиций для всех трасс с одинаковым мультимножеством имён API. Это сохраняет длину, частоты имён и группы точных повторов. Сравнение с готовым TF-IDF 1–3 на исходных трассах для seed 42–44.
+- **Маркеры DataCon.** Правило зафиксировано по конвертеру до оценки. Удаляются имена с префиксом `Fake_` и точные имена `AnalyzeStart`, `AnalyzeStop`, `TryToAnalyze`, `TooManyBehavior`, `UnpackSelf`. Используются 27 989 файлов из `datacon_clean_no_conflicts.csv` и существующий C seed 42. Raw берётся из `datacon_raw.csv` по тем же SHA-256. В коде проверяются метки, соответствие raw и clean после удаления маркеров и изоляция точных трасс обеих версий. При подсчёте MCC по уникальным трассам обе модели оцениваются на первой строке каждой группы clean в порядке test. Контроль — готовый TF-IDF 1–3 на clean для seed 42.
+
+Файлы результатов и логов именуются по `--run-name`. Конфигурации и предсказания пишутся в подкаталоги одноимённых серий.
+
 ## collect_env.py
 
 Пункт 4 (неделя 2–8.11.2026). Окружение и карта скриптов — для воспроизводимости.
