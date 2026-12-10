@@ -1,0 +1,7 @@
+Датасет: derived\datacon_full_zip\datacon_full_clean_zip.json
+Групп с конфликтующими метками: 4
+Было: 10000 (benign: 5000, malware: 5000)
+Исключено: 13 (benign: 9, malware: 4)
+Осталось: 9987 (benign: 4991, malware: 4996)
+Сохранено: derived\datacon_full_zip\datacon_full_clean_zip_no_conflicts.json
+Отчёт: derived\datacon_full_zip\datacon_full_clean_zip_experiments\logs\filter_trace_conflicts.txt

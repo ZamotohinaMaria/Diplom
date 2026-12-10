@@ -45,6 +45,7 @@ derived/configs/{tfidf,tfidf_ngram1}_{protocol}_seed{N}.json.
 """
 import argparse
 import hashlib
+from itertools import groupby
 import json
 import os
 from pathlib import Path
@@ -58,7 +59,7 @@ from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import matthews_corrcoef
 
-from audit_duplicates import build_hashes
+from audit_duplicates import build_hashes, read_trace_data
 from convert_datacon import SERVICE_APIS, is_service
 from eval_utils import (FULL_METRIC_FIELDS, add_dataset_args, check_new_outputs, choose_threshold_mcc,
                         configure_dataset, evaluate_test, full_metrics_report, load_model_data, load_model_split,
@@ -83,10 +84,13 @@ def parse_args():
                           help="MalBehavD-V1, C: воспроизводимо перемешать позиции API")
     ablation.add_argument("--keep-datacon-markers", action="store_true",
                           help="DataCon, C: использовать raw-трассы на строках и разбиении clean")
+    p.add_argument("--raw-data", type=Path, help="Соответствующий raw CSV или JSON для --keep-datacon-markers")
     p.add_argument("--run-name", default=None,
                    help="имя серии: results_{имя}_tfidf.csv и logs/{имя}_tfidf.txt; без него — как раньше "
                         "(A/B — results_tfidf.csv, C — пилот results_pilot_C_tfidf.csv)")
     args = p.parse_args()
+    if args.raw_data is not None and not args.keep_datacon_markers:
+        p.error("--raw-data требует --keep-datacon-markers")
     if args.shuffle_api or args.keep_datacon_markers:
         dataset = "malbehavd" if args.shuffle_api else "datacon"
         if args.dataset != dataset or args.protocols not in (None, ["C"]):
@@ -95,6 +99,8 @@ def parse_args():
         args.full_metrics = True
         args.run_name = args.run_name or ("malbehavd_shuffle_C" if args.shuffle_api else "datacon_markers_C")
     suffix = configure_dataset(p, args)
+    if args.keep_datacon_markers and args.csv.suffix.lower() == ".json" and args.raw_data is None:
+        p.error("Для JSON с --keep-datacon-markers укажи соответствующий raw-файл через --raw-data")
     args.blocks = args.blocks or (["main"] if args.dataset == "datacon" or args.shuffle_api else ["main", "ngram1"])
     if args.shuffle_api or args.keep_datacon_markers:
         if args.blocks != ["main"] or args.ngram_max != 3:
@@ -114,7 +120,7 @@ def block_config(block: str, args) -> dict:
     return {"model": "tfidf_logreg" if block == "main" else "tfidf_logreg_ngram1",
             "ngram_max": args.ngram_max if block == "main" else 1,
             "out": results_file(kind, name, args.output_dir), "pred_prefix": kind,
-            "log": os.path.join(ROOT, "experiments", "logs", log)}
+            "log": os.path.join(args.log_dir, log)}
 
 
 def make_vectorizer(ngram_max: int) -> TfidfVectorizer:
@@ -157,16 +163,20 @@ def shuffle_sequences(frame, seed: int):
     return frame.assign(seq=frame["seq"].map(shuffle))
 
 
-def align_datacon_raw(clean, csv_path: Path):
-    raw = pd.read_csv(csv_path, dtype=str, keep_default_na=False)
+def align_datacon_raw(clean, raw_path: Path):
+    raw = read_trace_data(raw_path, dtype=str, keep_default_na=False)
     if raw["sha256"].duplicated().any():
-        raise ValueError(f"{csv_path}: повторяющиеся SHA-256 файлов")
+        raise ValueError(f"{raw_path}: повторяющиеся SHA-256 файлов")
     # Порядок индексов и набор записей берутся из clean, после исключения конфликтов.
     raw = raw.set_index("sha256").loc[clean["sha256_file"].tolist()].reset_index()
     hashes = build_hashes(raw, include_sequences=True).set_index("row_idx")
     if not np.array_equal(hashes["label"], clean["label"]):
         raise ValueError("Метки файлов raw и clean расходятся")
     projected = hashes["seq"].map(lambda seq: [api for api in seq if not is_service(api)])
+    if raw_path.suffix.lower() == ".json" and not projected.equals(clean["seq"]):
+        # В ZIP маркер может разделять одинаковые имена, которые в clean становятся соседями.
+        if all(all(a != b for a, b in zip(seq, seq[1:])) for seq in hashes["seq"]):
+            projected = projected.map(lambda seq: [api for api, _ in groupby(seq)])
     if not projected.equals(clean["seq"]):
         raise ValueError("Удаление зафиксированных маркеров raw не воспроизводит последовательности clean")
     return clean.assign(raw_seq=hashes["seq"], raw_seq_hash=hashes["seq_hash"])
@@ -307,11 +317,12 @@ def main():
     if args.shuffle_api:
         args.ablation = {"shuffle_api": "sha256_seed_and_sorted_tokens_position_permutation"}
     if args.keep_datacon_markers:
-        raw_path = args.csv.with_name("datacon_raw.csv")
+        raw_path = args.raw_data or args.csv.with_name("datacon_raw.csv")
         data = align_datacon_raw(data, raw_path)
+        raw_key = "raw_json" if raw_path.suffix.lower() == ".json" else "raw_csv"
         args.ablation = {
-            "raw_csv": os.path.relpath(raw_path, ROOT),
-            "raw_csv_sha256": file_sha256(raw_path),
+            raw_key: os.path.relpath(raw_path, ROOT),
+            f"{raw_key}_sha256": file_sha256(raw_path),
             "service_prefix": "Fake_",
             "service_exact_names": sorted(SERVICE_APIS),
             "deduplication": "first_test_row_per_clean_trace",

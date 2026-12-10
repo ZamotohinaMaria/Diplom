@@ -16,25 +16,31 @@ from baseline_tfidf import C_GRID, fit_one
 from eval_utils import (HASHES_CSV, choose_threshold_mcc, evaluate_test, load_data,
                         load_model_data, load_model_split, oov_stats, threshold_at_tpr)
 from log_run import DATASET_CSV, ROOT, file_sha256, tracked_run
+from make_datacon_splits import DATACON_CSV, datacon_output_dir
 from make_split_c import normalize_file_ids
 from run_gine_splits import add_gine_model_args, fit_gine, predict_gine
 
 
 DERIVED = Path(ROOT) / "derived"
-DATACON_CSV = DERIVED / "datacon" / "datacon_clean_no_conflicts.csv"
 
 
 def parse_args():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--source-seed", type=int, default=42, help="Seed протокола C для MalBehavD-V1")
     parser.add_argument("--target-seed", type=int, default=42, help="Seed протокола C для DataCon clean")
+    parser.add_argument("--target-data", "--data", type=Path, default=DATACON_CSV,
+                        help="Файл трасс DataCon в CSV или JSON")
+    parser.add_argument("--target-split", type=Path, help="Сохранённое разбиение C для DataCon")
     parser.add_argument("--out-dir", type=Path, help="Новый каталог результатов")
     add_gine_model_args(parser)
     parser.set_defaults(device="cpu")
     args = parser.parse_args()
     if args.epochs < 1:
         parser.error("--epochs должен быть положительным")
-    args.out_dir = (args.out_dir or DERIVED / "cross_dataset" /
+    work_dir = datacon_output_dir(args.target_data)
+    args.target_split = args.target_split or work_dir / "splits" / f"C_seed{args.target_seed}.json"
+    cross_dir = work_dir if args.target_data.suffix.lower() == ".json" else DERIVED
+    args.out_dir = (args.out_dir or cross_dir / "cross_dataset" /
                     f"malbehavd_C_seed{args.source_seed}_to_datacon_C_seed{args.target_seed}").resolve()
     return args
 
@@ -49,7 +55,7 @@ def prepare_data(source_split, target_split, args):
     seen = pd.concat([train, val])
     source_ids = normalize_file_ids(pd.read_csv(HASHES_CSV).set_index("row_idx")).loc[seen.index]
 
-    target = load_model_data(SimpleNamespace(dataset="datacon", csv=DATACON_CSV))
+    target = load_model_data(SimpleNamespace(dataset="datacon", csv=args.target_data))
     _, _, test = load_model_split(target, target_split, args.target_seed)
     overlap_file = test["sha256_file"].isin(source_ids.dropna())
     overlap_trace = test["seq_hash"].isin(seen["seq_hash"])
@@ -79,9 +85,9 @@ def validation_thresholds(val, probabilities):
             "val_mcc": float(matthews_corrcoef(labels, probabilities >= threshold))}
 
 
-def result_row(name, test, probabilities, thresholds, oov, started, fitted, finished):
+def result_row(name, target_name, test, probabilities, thresholds, oov, started, fitted, finished):
     return {
-        "model": name, "source_dataset": "MalBehavD-V1", "target_dataset": "DataCon clean",
+        "model": name, "source_dataset": "MalBehavD-V1", "target_dataset": target_name,
         "source_fit_seconds": fitted - started, "target_classify_seconds": finished - fitted,
         "fit_to_predict_seconds": finished - started, **thresholds, **oov,
         **evaluate_test(test, probabilities, thresholds["thr_mcc"], thresholds["thr_tpr95"], full_metrics=True),
@@ -91,17 +97,20 @@ def result_row(name, test, probabilities, thresholds, oov, started, fitted, fini
 def main():
     args = parse_args()
     source_split = DERIVED / "splits" / f"C_seed{args.source_seed}.json"
-    target_split = DERIVED / "datacon" / "splits" / f"C_seed{args.target_seed}.json"
+    target_split = args.target_split
+    json_input = args.target_data.suffix.lower() == ".json"
+    target_name = args.target_data.stem if json_input else "DataCon clean"
     if args.out_dir.exists() or args.out_dir.is_symlink():
         raise FileExistsError(f"Каталог уже занят: {args.out_dir}. Укажи новый --out-dir.")
     args.out_dir.parent.mkdir(parents=True, exist_ok=True)
     gine_settings = {key: value for key, value in vars(args).items()
-                     if key not in ("out_dir", "source_seed", "target_seed")}
+                     if key not in ("out_dir", "source_seed", "target_seed", "target_data", "target_split")}
     params = {
         "source": {"protocol": "C", "seed": args.source_seed, "split": str(source_split),
                    "split_sha256": file_sha256(source_split), "csv_sha256": file_sha256(DATASET_CSV)},
         "target": {"protocol": "C", "seed": args.target_seed, "split": str(target_split),
-                   "split_sha256": file_sha256(target_split), "csv_sha256": file_sha256(DATACON_CSV)},
+                   "split_sha256": file_sha256(target_split), "data": str(args.target_data),
+                   ("data_sha256" if json_input else "csv_sha256"): file_sha256(args.target_data)},
         "tfidf": {"ngram_range": [1, 3], "C_grid": C_GRID, "device": "cpu"},
         "gine": gine_settings,
     }
@@ -131,9 +140,9 @@ def main():
         total = gine_finished - tfidf_started
 
         rows = [
-            result_row("tfidf_logreg", test, tfidf_prob, tfidf_thresholds, oov_stats(train["seq"], test["seq"]),
+            result_row("tfidf_logreg", target_name, test, tfidf_prob, tfidf_thresholds, oov_stats(train["seq"], test["seq"]),
                        tfidf_started, tfidf_fitted, tfidf_finished),
-            result_row("gine", test, gine_prob, gine_thresholds, oov_stats([vocab], test["seq"]),
+            result_row("gine", target_name, test, gine_prob, gine_thresholds, oov_stats([vocab], test["seq"]),
                        gine_started, gine_fitted, gine_finished),
         ]
         for row in rows:
@@ -149,7 +158,7 @@ def main():
         report = {
             **params, "counts": counts, "both_models_fit_to_predict_seconds": total,
             "timing_scope": "source feature preparation through DataCon class decisions; "
-                            "excludes CSV loading, overlap filtering, final metrics and result export",
+                            "excludes dataset loading, overlap filtering, final metrics and result export",
             "tfidf_selected_on_malbehavd_val": {"C": linear["C"], **tfidf_thresholds},
             "gine_selected_on_malbehavd_val": {**gine_details, **gine_thresholds},
             "gine_vocab": vocab,

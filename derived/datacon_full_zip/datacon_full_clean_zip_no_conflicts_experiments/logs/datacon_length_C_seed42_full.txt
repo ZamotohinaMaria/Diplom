@@ -1,0 +1,52 @@
+Датасет: derived\datacon_full_zip\datacon_full_clean_zip_no_conflicts.json
+SHA-256 файла данных: 56fb21b8aa7ec4ec53f246f20a681e0ba53aa39db2c89bc43735e22360e506d7
+Разбиение: derived\datacon_full_zip\datacon_full_clean_zip_no_conflicts_experiments\splits\C_seed42.json
+SHA-256 JSON: 4acfb919996a62b9bc3354b4dd6c98a6adb5d7f5aee7a6e7ab213176fc398f2f
+Условия изоляции протокола C, seed=42
+Строки train/val/test: 5993/1997/1997
+Модель: StandardScaler + LogisticRegression (C=1.0, max_iter=5000), признак: seq_len
+Порог по MCC на val: 0.35775433384981947
+MCC на val: 0.612134
+Уникальных трасс в test: 1474
+Предсказания: derived\datacon_full_zip\datacon_full_clean_zip_no_conflicts_experiments\predictions\length_C_seed42_full.csv
+Отчёт: derived\datacon_full_zip\datacon_full_clean_zip_no_conflicts_experiments\logs\datacon_length_C_seed42_full.txt
+
+Полные метрики (val_mcc — MCC на val, dedup_* — одна строка на точную трассу в test).
+Матрица TN/FP/FN/TP и пороговые метрики используют thr_mcc.
+FPR/TPR@TPR95 используют thr_tpr95, выбранный на val.
+                         C seed=42
+val_mcc                 0.61213406
+thr_mcc                 0.35775433
+thr_tpr95               0.22754273
+n_test                        1997
+n_test_dedup                  1474
+mcc                     0.60556821
+f1                      0.79310345
+pr_auc                  0.82625078
+roc_auc                 0.82135442
+fpr_at_tpr95            0.77955912
+tpr_at_tpr95            0.91191191
+accuracy                0.80170255
+balanced_accuracy       0.80172357
+precision                0.8295082
+recall                  0.75975976
+specificity             0.84368737
+tn                             842
+fp                             156
+fn                             240
+tp                             759
+dedup_mcc               0.54960506
+dedup_f1                0.82260772
+dedup_pr_auc            0.85913263
+dedup_roc_auc           0.83397962
+dedup_fpr_at_tpr95      0.88908146
+dedup_tpr_at_tpr95      0.98327759
+dedup_accuracy          0.78493894
+dedup_balanced_accuracy 0.77538357
+dedup_precision          0.8258427
+dedup_recall            0.81939799
+dedup_specificity       0.73136915
+dedup_tn                       422
+dedup_fp                       155
+dedup_fn                       162
+dedup_tp                       735

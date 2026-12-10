@@ -1,0 +1,30 @@
+Датасет: derived\datacon_full_zip\datacon_full_clean_zip_no_conflicts.json
+SHA-256 файла данных: 56fb21b8aa7ec4ec53f246f20a681e0ba53aa39db2c89bc43735e22360e506d7
+DataCon: группировка по точным API-трассам, SHA-256 файлов уникальны.
+Целевые доли train/val/test: 60/20/20. Все индексы относятся к входному файлу.
+Для каждого seed проверено полное покрытие строк. Общих трасс и SHA-256 между частями: 0.
+
+ seed  part  rows  benign  malware  unique_traces
+   42 train  5993    2995     2998           4369
+   42   val  1997     998      999           1475
+   42  test  1997     998      999           1474
+   43 train  5993    2995     2998           4370
+   43   val  1997     998      999           1473
+   43  test  1997     998      999           1475
+   44 train  5992    2995     2997           4421
+   44   val  1997     998      999           1474
+   44  test  1998     998     1000           1423
+   45 train  5993    2995     2998           4373
+   45   val  1997     998      999           1475
+   45  test  1997     998      999           1470
+   46 train  5992    2994     2998           4377
+   46   val  1997     998      999           1471
+   46  test  1998     999      999           1470
+
+Файлы разбиений:
+derived\datacon_full_zip\datacon_full_clean_zip_no_conflicts_experiments\splits\C_seed42.json
+derived\datacon_full_zip\datacon_full_clean_zip_no_conflicts_experiments\splits\C_seed43.json
+derived\datacon_full_zip\datacon_full_clean_zip_no_conflicts_experiments\splits\C_seed44.json
+derived\datacon_full_zip\datacon_full_clean_zip_no_conflicts_experiments\splits\C_seed45.json
+derived\datacon_full_zip\datacon_full_clean_zip_no_conflicts_experiments\splits\C_seed46.json
+Отчёт: derived\datacon_full_zip\datacon_full_clean_zip_no_conflicts_experiments\logs\make_datacon_splits.txt

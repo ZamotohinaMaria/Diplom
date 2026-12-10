@@ -1,0 +1,7 @@
+﻿dataset,protocol,seeds,model,mcc_mean,mcc_std,dedup_mcc_mean,dedup_mcc_std
+datacon_full_zip,C,42-46,Классификатор по длине трассы,0.667745,0.029323,0.605325,0.023066
+datacon_full_zip,C,42-46,TF-IDF + логистическая регрессия,0.943348,0.010209,0.934441,0.007984
+datacon_full_zip,C,42-46,GINE,0.913469,0.014055,0.897178,0.007985
+datacon_full_clean_zip,C,42-46,Классификатор по длине трассы,0.617634,0.046554,0.533982,0.015114
+datacon_full_clean_zip,C,42-46,TF-IDF + логистическая регрессия,0.929136,0.018818,0.909684,0.019883
+datacon_full_clean_zip,C,42-46,GINE,0.882827,0.028865,0.866948,0.013838

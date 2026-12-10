@@ -1,4 +1,4 @@
-"""Неделя 5 (второй датасет). Первичное описание DataCon 2019 Stage1 после convert_datacon.py.
+"""Описательный отчёт по готовой выгрузке DataCon 2019 Stage1 в CSV или JSON.
 
 Модели не обучает, читает только результаты конвертации и исходный CSV MalBehavD-V1 (для сравнения).
 Дубли и конфликтующие метки считает audit_duplicates.py (запуск — ниже), здесь — остальное:
@@ -13,7 +13,8 @@
      между классами, API только одного класса, пересечение со словарём MalBehavD-V1.
   5. Сравнение с MalBehavD-V1 по тем же показателям.
 
-Нужны: derived/datacon/datacon_{raw,clean,meta,vocab}.csv (python experiments/convert_datacon.py).
+CSV по умолчанию: derived/datacon/datacon_{raw,clean,meta,vocab}.csv.
+JSON: укажите --datacon-dir с файлами от convert_datacon_full.py.
 Дубли (по варианту, в свою папку, исходный аудит MalBehavD не перезаписывается):
   python experiments/audit_duplicates.py --csv derived/datacon/datacon_raw.csv --out-dir derived/datacon/audit_raw --log experiments/logs/audit_datacon_raw.txt
   python experiments/audit_duplicates.py --csv derived/datacon/datacon_clean.csv --out-dir derived/datacon/audit_clean --log experiments/logs/audit_datacon_clean.txt
@@ -26,14 +27,18 @@
   python experiments/describe_datacon.py
 """
 import argparse
+from collections import Counter
 import os
+from pathlib import Path
 import sys
 
 import pandas as pd
 from sklearn.metrics import roc_auc_score
 
-from audit_duplicates import api_columns, row_sequence
+from audit_duplicates import build_hashes, read_trace_data
+from convert_datacon import is_service
 from log_run import DATASET_CSV, ROOT, tracked_run
+from make_datacon_splits import DATACON_DIR
 
 SIZE_BINS = [(1, 1, "1"), (2, 5, "2–5"), (6, 20, "6–20"), (21, 100, "21–100"), (101, 10 ** 9, "больше 100")]
 SIDE = {   # столбец meta -> подпись
@@ -49,19 +54,41 @@ SIDE = {   # столбец meta -> подпись
 
 def parse_args():
     p = argparse.ArgumentParser(description="Первичное описание DataCon 2019 Stage1")
-    p.add_argument("--datacon-dir", default=os.path.join(ROOT, "derived", "datacon"))
+    p.add_argument("--datacon-dir", type=Path, default=DATACON_DIR, help="Каталог выгрузки CSV или JSON")
+    p.add_argument("--raw", type=Path, help="Исходный JSON с маркерами")
+    p.add_argument("--clean", type=Path, help="Очищенный JSON из той же конвертации")
+    p.add_argument("--meta", type=Path, help="Метаданные JSON из той же конвертации")
     p.add_argument("--malbehavd", default=DATASET_CSV)
-    p.add_argument("--out", default=os.path.join(ROOT, "derived", "datacon", "datacon_describe.md"))
-    p.add_argument("--log", default=os.path.join(ROOT, "experiments", "logs", "describe_datacon.txt"))
-    return p.parse_args()
+    p.add_argument("--out", type=Path)
+    p.add_argument("--log", type=Path)
+    args = p.parse_args()
+    paths = {key: args.datacon_dir / f"datacon_{key}.csv" for key in ("raw", "clean", "meta", "vocab")}
+    json_exports = [stem for stem in ("datacon_full", "datacon_full_zip")
+                    if (args.datacon_dir / f"{stem}.json").is_file()]
+    if args.raw or args.clean or args.meta:
+        if not all(path is not None and path.suffix.lower() == ".json" for path in (args.raw, args.clean, args.meta)):
+            p.error("Укажи три JSON-файла через --raw, --clean и --meta")
+        paths = {"raw": args.raw, "clean": args.clean, "meta": args.meta}
+    elif json_exports:
+        if len(json_exports) > 1:
+            p.error("Найдено несколько JSON-выгрузок. Укажи нужную через --raw, --clean и --meta")
+        suffix = "_zip" if json_exports[0].endswith("_zip") else ""
+        names = {"raw": "datacon_full", "clean": "datacon_full_clean", "meta": "datacon_full_meta"}
+        paths = {key: args.datacon_dir / f"{stem}{suffix}.json" for key, stem in names.items()}
+    if "vocab" in paths:
+        args.out = args.out or DATACON_DIR / "datacon_describe.md"
+        args.log = args.log or Path(ROOT) / "experiments/logs/describe_datacon.txt"
+    else:
+        stem = f"describe_{paths['raw'].stem}"
+        args.out = args.out or paths["raw"].parent / f"{stem}.md"
+        args.log = args.log or paths["raw"].parent / f"{stem}.txt"
+    return args, paths
 
 
-def sequences(path: str) -> pd.DataFrame:
-    """Широкий CSV -> sha256, label, seq (список), key (строка для сравнения трасс)."""
-    df = pd.read_csv(path, dtype=str, keep_default_na=False)
-    seqs = [row_sequence(r) for r in df[api_columns(df)].values]
-    return pd.DataFrame({"sha256": df["sha256"], "label": df["labels"].astype(float).astype(int),
-                         "seq": seqs, "key": ["|".join(s) for s in seqs]})
+def sequences(path: str | Path) -> pd.DataFrame:
+    df = read_trace_data(path, dtype=str, keep_default_na=False)
+    df["labels"] = df["labels"].astype(float).astype(int)
+    return build_hashes(df, include_sequences=True).rename(columns={"sha256_file": "sha256", "seq_hash": "key"})
 
 
 def length_table(d: pd.DataFrame, name: str) -> pd.DataFrame:
@@ -90,15 +117,16 @@ def conflicts(d: pd.DataFrame, name: str, k: int = 5) -> pd.DataFrame:
     c = d.groupby("key").label.agg(benign=lambda x: int((x == 0).sum()), malware=lambda x: int((x == 1).sum()))
     c = c[(c.benign > 0) & (c.malware > 0)].copy()
     c["строк"] = c.benign + c.malware
-    c["длина"] = [len(k_.split("|")) for k_ in c.index]
-    c["начало трассы"] = [" → ".join(k_.split("|")[:4]) + (" …" if len(k_.split("|")) > 4 else "") for k_ in c.index]
+    samples = d.drop_duplicates("key").set_index("key").loc[c.index, "seq"]
+    c["длина"] = samples.map(len)
+    c["начало трассы"] = samples.map(lambda s: " → ".join(s[:4]) + (" …" if len(s) > 4 else ""))
     c = c.sort_values("строк", ascending=False).head(k).reset_index(drop=True)
     return c.assign(вариант=name)[["вариант", "строк", "benign", "malware", "длина", "начало трассы"]]
 
 
-def side_table(meta: pd.DataFrame) -> pd.DataFrame:
+def side_table(meta: pd.DataFrame, fields) -> pd.DataFrame:
     rows = []
-    for col, title in SIDE.items():
+    for col, title in fields.items():
         b, m = meta.loc[meta.labels == 0, col], meta.loc[meta.labels == 1, col]
         binary = set(meta[col].unique()) <= {0, 1}
         auc = roc_auc_score(meta.labels, meta[col])
@@ -133,6 +161,20 @@ def vocab_tables(vocab: pd.DataFrame) -> dict:
     }
 
 
+def describe_vocabulary(raw, malbehavd):
+    seen_in_malbehavd = {api for seq in malbehavd.seq for api in seq}
+    counts = {label: Counter(api for seq in raw.loc[raw.label == label, "seq"] for api in set(seq))
+              for label in (0, 1)}
+    sizes = raw.label.value_counts()
+    return pd.DataFrame([
+        {"api": api, "service": int(is_service(api)), "in_malbehavd": int(api in seen_in_malbehavd),
+         "files_benign": counts[0][api], "files_malware": counts[1][api],
+         "share_benign": counts[0][api] / max(sizes.get(0, 0), 1),
+         "share_malware": counts[1][api] / max(sizes.get(1, 0), 1)}
+        for api in sorted(counts[0].keys() | counts[1].keys())
+    ])
+
+
 def dataset_row(d: pd.DataFrame, name: str) -> dict:
     lens = d.seq.map(len)
     c = d.groupby("key").label.nunique()
@@ -152,31 +194,39 @@ def md(df: pd.DataFrame) -> str:
 
 
 def main():
-    args = parse_args()
-    paths = {k: os.path.join(args.datacon_dir, f"datacon_{k}.csv") for k in ("raw", "clean", "meta", "vocab")}
+    args, paths = parse_args()
     with tracked_run("describe_datacon.py", params={k: os.path.relpath(v, ROOT) for k, v in paths.items()},
                      log_path=args.out, dataset_path=paths["clean"]) as run:
         raw, clean = sequences(paths["raw"]), sequences(paths["clean"])
-        meta, vocab = pd.read_csv(paths["meta"]), pd.read_csv(paths["vocab"])
         mbv = sequences(args.malbehavd)
+        json_input = "vocab" not in paths
+        if json_input:
+            meta = pd.read_json(paths["meta"], dtype={"sha256": str})
+            vocab = describe_vocabulary(raw, mbv)
+            fields = {"len_full": "длина raw", "len_clean": "длина clean"}
+        else:
+            meta, vocab = pd.read_csv(paths["meta"]), pd.read_csv(paths["vocab"])
+            fields = SIDE
 
         dropped = meta[meta.kept_clean == 0]
+        raw_sequences = raw.set_index("sha256")["seq"]
         dropped_lines = [f"- `{r.sha256[:12]}…`, {'malware' if r.labels == 1 else 'benign'}, raw: "
-                         + " → ".join(raw.loc[raw.sha256 == r.sha256, "seq"].iloc[0]) for r in dropped.itertuples()]
+                         + " → ".join(raw_sequences.get(r.sha256, [])) for r in dropped.itertuples()]
         v = vocab_tables(vocab)
-        side = side_table(meta)
+        side = side_table(meta, fields)
 
         report = "\n".join([
             "# DataCon 2019 Stage1: первичное описание",
             "",
-            f"Источник: `{os.path.relpath(args.datacon_dir, ROOT)}` (convert_datacon.py). raw — все записи песочницы, "
-            "clean — без служебных. Метки: 0 = benign, 1 = malware.",
+            f"Входные файлы — `{paths['raw'].name}` и `{paths['clean'].name}`. "
+            "В clean удалены служебные маркеры. Метки: 0 = benign, 1 = malware.",
             "",
             "## Сравнение с MalBehavD-V1",
             "",
             md(pd.DataFrame([dataset_row(mbv, "MalBehavD-V1"), dataset_row(raw, "DataCon raw"),
                              dataset_row(clean, "DataCon clean")])),
             "",
+            "## Длина последовательности" if json_input else
             "## Длина последовательности (уникальных API в порядке первого вызова)",
             "",
             md(pd.concat([length_table(raw, "raw"), length_table(clean, "clean")])),
@@ -223,10 +273,10 @@ def main():
             "",
             "API DataCon, которых нет в MalBehavD-V1: " + ", ".join(sorted(v["real"][v["real"].in_malbehavd == 0].api)),
         ])
-        os.makedirs(os.path.dirname(args.out), exist_ok=True)
+        args.out.parent.mkdir(parents=True, exist_ok=True)
         with open(args.out, "w", encoding="utf-8") as f:
             f.write(report + "\n")
-        os.makedirs(os.path.dirname(args.log), exist_ok=True)
+        args.log.parent.mkdir(parents=True, exist_ok=True)
         with open(args.log, "w", encoding="utf-8") as f:
             f.write(report + "\n")
         print(report)

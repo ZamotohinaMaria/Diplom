@@ -1,8 +1,8 @@
-"""Фиксированное разбиение DataCon clean с условиями изоляции протокола C.
+"""Фиксированное разбиение DataCon с условиями изоляции протокола C.
 
-Вход — derived/datacon/datacon_clean_no_conflicts.csv после filter_trace_conflicts.py.
+Вход — CSV или JSON после filter_trace_conflicts.py (--data).
 Группы формируются по точным трассам. SHA-256 файлов проверяются на уникальность.
-Индексы в JSON отсчитываются от нуля в отфильтрованном CSV.
+Индексы в JSON отсчитываются от нуля в отфильтрованном файле данных.
 
 Запуск из корня репозитория:
   python experiments/make_datacon_splits.py
@@ -20,21 +20,44 @@ import sys
 
 import pandas as pd
 
-from audit_duplicates import LABEL_NAMES, api_columns, build_hashes
+from audit_duplicates import LABEL_NAMES, build_hashes, read_trace_data
 from log_run import ROOT, file_sha256, tracked_run
 from make_split_c import normalize_file_ids
 from make_splits import N_FOLDS, PARTS, TEST_FOLD, VAL_FOLD, assign_groups_balanced, fold_to_part
 
 
+DATACON_DIR = Path(ROOT) / "derived" / "datacon"
+DATACON_CSV = DATACON_DIR / "datacon_clean_no_conflicts.csv"
+
+
+def datacon_output_dir(data_path):
+    path = Path(data_path)
+    return path.parent / f"{path.stem}_experiments" if path.suffix.lower() == ".json" else DATACON_DIR
+
+
+def datacon_log_dir(data_path):
+    if Path(data_path).suffix.lower() == ".json":
+        return datacon_output_dir(data_path) / "logs"
+    return Path(ROOT) / "experiments" / "logs"
+
+
+def matches_datacon_split(split, dataset_sha256):
+    return (
+        split.get("dataset") in ("DataCon", "DataCon clean")
+        and split.get("dataset_sha256", split.get("dataset_csv_sha256")) == dataset_sha256
+    )
+
+
 def parse_args():
-    parser = argparse.ArgumentParser(description="Групповое разбиение DataCon clean")
-    datacon_dir = Path(ROOT) / "derived" / "datacon"
-    parser.add_argument("--csv", type=Path, default=datacon_dir / "datacon_clean_no_conflicts.csv")
+    parser = argparse.ArgumentParser(description="Групповое разбиение DataCon (CSV или JSON)")
+    parser.add_argument("--data", "--csv", dest="csv", type=Path, default=DATACON_CSV)
     parser.add_argument("--base-seed", type=int, default=42, help="Первый seed серии")
     parser.add_argument("--num-runs", type=int, default=1, help="Число последовательных seed")
-    parser.add_argument("--out-dir", type=Path, default=datacon_dir / "splits")
-    parser.add_argument("--log", type=Path, default=Path(ROOT) / "experiments/logs/make_datacon_splits.txt")
+    parser.add_argument("--out-dir", type=Path)
+    parser.add_argument("--log", type=Path)
     args = parser.parse_args()
+    args.out_dir = args.out_dir or datacon_output_dir(args.csv) / "splits"
+    args.log = args.log or datacon_log_dir(args.csv) / "make_datacon_splits.txt"
     if args.num_runs < 1:
         parser.error("--num-runs должен быть не меньше 1")
     if args.base_seed < 0 or args.base_seed + args.num_runs - 1 >= 2**32:
@@ -42,16 +65,16 @@ def parse_args():
     return args
 
 
-def load_datacon_hashes(csv_path, *, include_sequences=False):
-    df = pd.read_csv(csv_path, dtype=str, keep_default_na=False)
-    if "sha256" not in df or "labels" not in df or not api_columns(df):
-        raise ValueError("Ожидается CSV со столбцами sha256, labels и позициями вызовов API")
-    if set(df["labels"]) != {"0", "1"}:
+def load_datacon_hashes(data_path, *, include_sequences=False):
+    df = read_trace_data(data_path, dtype=str, keep_default_na=False)
+    if "sha256" not in df or "labels" not in df:
+        raise ValueError("В датасете нужны поля sha256 и labels")
+    if set(df["labels"].astype(str)) != {"0", "1"}:
         raise ValueError("В датасете должны присутствовать оба класса с метками 0 и 1")
 
     hashes = build_hashes(df, include_sequences=include_sequences)
     if (hashes["seq_len"] == 0).any():
-        raise ValueError("Во входном CSV есть пустые API-трассы")
+        raise ValueError("Во входном датасете есть пустые API-трассы")
     if hashes.groupby("seq_hash")["label"].nunique().gt(1).any():
         raise ValueError("Остались трассы с конфликтующими метками. Сначала запусти filter_trace_conflicts.py.")
 
@@ -61,7 +84,7 @@ def load_datacon_hashes(csv_path, *, include_sequences=False):
     return hashes.assign(sha256_file=file_ids)
 
 
-def build_split(hashes, seed, dataset_sha256):
+def build_split(hashes, seed, dataset_sha256, *, json_input=False):
     parts = fold_to_part(assign_groups_balanced(hashes, seed))
     assigned = hashes.assign(part=parts)
     for column in ("seq_hash", "sha256_file"):
@@ -70,8 +93,8 @@ def build_split(hashes, seed, dataset_sha256):
 
     split = {
         "protocol": "C",
-        "dataset": "DataCon clean",
-        "dataset_csv_sha256": dataset_sha256,
+        "dataset": "DataCon" if json_input else "DataCon clean",
+        ("dataset_sha256" if json_input else "dataset_csv_sha256"): dataset_sha256,
         "seed": seed,
         "scheme": f"{N_FOLDS} folds: fold {TEST_FOLD} -> test, fold {VAL_FOLD} -> val, rest -> train",
         "group": "seq_hash",
@@ -96,7 +119,7 @@ def build_split(hashes, seed, dataset_sha256):
 
     indices = [idx for part in PARTS for idx in split[part]]
     if sorted(indices) != list(range(len(hashes))):
-        raise ValueError(f"seed={seed}: индексы не покрывают входной CSV ровно по одному разу")
+        raise ValueError(f"seed={seed}: индексы не покрывают входной датасет ровно по одному разу")
     return split, summary
 
 
@@ -117,16 +140,17 @@ def main():
         hashes = load_datacon_hashes(args.csv)
         dataset_sha256 = file_sha256(args.csv)
         splits, summary = [], []
+        json_input = args.csv.suffix.lower() == ".json"
         for seed in seeds:
-            split, rows = build_split(hashes, seed, dataset_sha256)
+            split, rows = build_split(hashes, seed, dataset_sha256, json_input=json_input)
             splits.append(split)
             summary.extend(rows)
 
         report = "\n".join([
             f"Датасет: {args.csv}",
-            f"SHA-256 CSV: {dataset_sha256}",
-            "DataCon clean: группировка по точным API-трассам, SHA-256 файлов уникальны.",
-            "Целевые доли train/val/test: 60/20/20. Все индексы относятся к входному CSV.",
+            f"SHA-256 файла данных: {dataset_sha256}",
+            "DataCon: группировка по точным API-трассам, SHA-256 файлов уникальны.",
+            "Целевые доли train/val/test: 60/20/20. Все индексы относятся к входному файлу.",
             "Для каждого seed проверено полное покрытие строк. Общих трасс и SHA-256 между частями: 0.",
             "",
             pd.DataFrame(summary).to_string(index=False),

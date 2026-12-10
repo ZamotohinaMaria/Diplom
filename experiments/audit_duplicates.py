@@ -1,6 +1,6 @@
-"""Задача 1. Аудит дублей последовательностей API в MalBehavD-V1.
+"""Аудит дублей последовательностей API в MalBehavD-V1 и DataCon.
 
-Исходный CSV только читается. Результаты:
+Для DataCon передайте CSV или JSON через --data. Результаты для MalBehavD-V1:
   derived/hashes.csv                  row_idx, sha256_file, label, seq_hash, seq_len
   derived/audit_duplicates_table.csv  сводная таблица (всего / benign / malware)
   derived/audit_top5_groups.csv       5 крупнейших групп одинаковых последовательностей
@@ -11,9 +11,11 @@
 """
 import argparse
 import hashlib
+import json
 import os
 import re
 import sys
+from pathlib import Path
 
 import pandas as pd
 
@@ -24,10 +26,15 @@ LABEL_NAMES = {0: "benign", 1: "malware"}
 
 def parse_args():
     p = argparse.ArgumentParser(description="Аудит дублей API-последовательностей")
-    p.add_argument("--csv", default=DATASET_CSV)
-    p.add_argument("--out-dir", default=os.path.join(ROOT, "derived"))
-    p.add_argument("--log", default=os.path.join(ROOT, "experiments", "logs", "audit_duplicates.txt"))
-    return p.parse_args()
+    p.add_argument("--data", "--csv", dest="csv", type=Path, default=Path(DATASET_CSV),
+                   help="Файл трасс CSV или JSON")
+    p.add_argument("--out-dir", type=Path)
+    p.add_argument("--log", type=Path)
+    args = p.parse_args()
+    json_input = args.csv.suffix.lower() == ".json"
+    args.out_dir = args.out_dir or (args.csv.parent / f"audit_{args.csv.stem}" if json_input else Path(ROOT) / "derived")
+    args.log = args.log or (args.out_dir / "audit.txt" if json_input else Path(ROOT) / "experiments/logs/audit_duplicates.txt")
+    return args
 
 
 def api_columns(df: pd.DataFrame) -> list:
@@ -40,9 +47,51 @@ def row_sequence(values) -> list:
     return [str(v) for v in values if isinstance(v, str) and v.strip() != ""]
 
 
-def build_hashes(df: pd.DataFrame, *, include_sequences=False) -> pd.DataFrame:
+def read_trace_data(path, **csv_options):
+    """Читает широкий CSV или JSON-массив записей конвертера. Порядок строк сохраняется."""
+    if Path(path).suffix.lower() != ".json":
+        return pd.read_csv(path, **csv_options)
+
+    vocabulary = {}
+
+    def intern_api_names(record):
+        # В длинных трассах миллионы повторений небольшого словаря API.
+        sequence = record.get("sequence")
+        if isinstance(sequence, list):
+            for position, api in enumerate(sequence):
+                if not isinstance(api, str) or not api:
+                    raise ValueError(f"{path}: sequence должна содержать непустые имена API без пробелов")
+                canonical = vocabulary.get(api)
+                if canonical is None:
+                    if any(c.isspace() for c in api):
+                        raise ValueError(f"{path}: пробельный символ в имени API {api!r}")
+                    vocabulary[api] = canonical = api
+                sequence[position] = canonical
+        return record
+
+    with open(path, encoding="utf-8-sig") as stream:
+        rows = json.load(stream, object_hook=intern_api_names)
+    if not isinstance(rows, list) or not all(
+        isinstance(row, dict) and isinstance(row.get("sha256"), str)
+        and type(row.get("labels")) is int and row["labels"] in (0, 1)
+        and isinstance(row.get("sequence"), list)
+        for row in rows
+    ):
+        raise ValueError(f"{path}: ожидается JSON-массив записей с полями sha256, labels (0/1) и sequence")
+    return pd.DataFrame.from_records(rows) if rows else pd.DataFrame(columns=["sha256", "labels", "sequence"])
+
+
+def trace_sequences(df):
+    if "sequence" in df:
+        return df["sequence"].tolist()
     cols = api_columns(df)
-    seqs = [row_sequence(row) for row in df[cols].values]
+    if not cols:
+        raise ValueError("В CSV отсутствуют столбцы с позициями вызовов API")
+    return [row_sequence(row) for row in df[cols].values]
+
+
+def build_hashes(df: pd.DataFrame, *, include_sequences=False) -> pd.DataFrame:
+    seqs = trace_sequences(df)
     hashes = pd.DataFrame({
         "row_idx": range(len(df)),
         "sha256_file": df["sha256"].values,
@@ -116,7 +165,7 @@ def main():
 
     with tracked_run("audit_duplicates.py", params=vars(args), log_path=args.log,
                      dataset_path=args.csv) as run:
-        df = pd.read_csv(args.csv)
+        df = read_trace_data(args.csv)
         h = build_hashes(df)
         if (h.seq_len == 0).any():
             raise ValueError(f"Пустые последовательности: {int((h.seq_len == 0).sum())} строк")

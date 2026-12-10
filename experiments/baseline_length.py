@@ -29,17 +29,16 @@ from sklearn.preprocessing import StandardScaler
 from audit_duplicates import build_hashes
 from eval_utils import choose_threshold_mcc, evaluate_test, full_metrics_report, threshold_at_tpr
 from log_run import DATASET_CSV, ROOT, file_sha256, tracked_run
-from make_datacon_splits import load_datacon_hashes
+from make_datacon_splits import DATACON_CSV, datacon_log_dir, datacon_output_dir, load_datacon_hashes, matches_datacon_split
 from make_split_c import normalize_file_ids
 from make_splits import PARTS, drop_conflicts
 
 
 def parse_args():
     derived = Path(ROOT) / "derived"
-    datacon_dir = derived / "datacon"
     parser = argparse.ArgumentParser(description="Классификатор по длине трассы на DataCon clean или MalBehavD-V1")
     parser.add_argument("--dataset", choices=("malbehavd", "datacon"), required=True)
-    parser.add_argument("--csv", type=Path, help="Входной датасет")
+    parser.add_argument("--data", "--csv", dest="csv", type=Path, help="Входной датасет CSV или JSON для DataCon")
     parser.add_argument("--split", type=Path, help="Сохранённое разбиение C")
     parser.add_argument("--hashes", type=Path, help="CSV аудита для MalBehavD-V1")
     parser.add_argument("--out", type=Path, help="Путь к новому CSV предсказаний")
@@ -49,10 +48,12 @@ def parse_args():
     if args.dataset == "datacon":
         if args.hashes is not None:
             parser.error("--hashes используется только с --dataset malbehavd")
-        args.csv = args.csv or datacon_dir / "datacon_clean_no_conflicts.csv"
-        args.split = args.split or datacon_dir / "splits/C_seed42.json"
+        args.csv = args.csv or DATACON_CSV
+        args.split = args.split or datacon_output_dir(args.csv) / "splits/C_seed42.json"
     else:
         args.csv = args.csv or Path(DATASET_CSV)
+        if args.csv.suffix.lower() == ".json":
+            parser.error("JSON поддерживается с --dataset datacon")
         args.split = args.split or derived / "splits/C_seed42.json"
         args.hashes = args.hashes or derived / "hashes.csv"
     return args
@@ -86,14 +87,13 @@ def main():
     if split.get("protocol") != "C" or type(seed) is not int:
         raise ValueError("Ожидается JSON разбиения протокола C с целым seed")
     dataset_sha256 = file_sha256(args.csv)
-    if args.dataset == "datacon":
-        if split.get("dataset") != "DataCon clean" or split.get("dataset_csv_sha256") != dataset_sha256:
-            raise ValueError("Разбиение не соответствует входному CSV DataCon clean")
+    if args.dataset == "datacon" and not matches_datacon_split(split, dataset_sha256):
+        raise ValueError("Разбиение не соответствует входному файлу DataCon")
 
-    predictions_dir = "derived/datacon/predictions" if args.dataset == "datacon" else "derived/predictions"
+    output_dir = datacon_output_dir(args.csv) if args.dataset == "datacon" else Path(ROOT) / "derived"
     suffix = "_full" if args.full_metrics else ""
-    args.out = args.out or Path(ROOT) / predictions_dir / f"length_C_seed{seed}{suffix}.csv"
-    args.log = args.log or Path(ROOT) / f"experiments/logs/{args.dataset}_length_C_seed{seed}{suffix}.txt"
+    args.out = args.out or output_dir / "predictions" / f"length_C_seed{seed}{suffix}.csv"
+    args.log = args.log or datacon_log_dir(args.csv) / f"{args.dataset}_length_C_seed{seed}{suffix}.txt"
     if args.out.resolve() == args.log.resolve():
         raise SystemExit("--out и --log должны указывать на разные файлы")
     for path in (args.out, args.log):
@@ -135,7 +135,7 @@ def main():
         predictions = predictions[["part", "label", "seq_hash", "seq_len", "prob", "pred"]]
         report = "\n".join([
             f"Датасет: {args.csv}",
-            f"SHA-256 CSV: {dataset_sha256}",
+            f"SHA-256 файла данных: {dataset_sha256}",
             f"Разбиение: {args.split}",
             f"SHA-256 JSON: {file_sha256(args.split)}",
             f"Условия изоляции протокола C, seed={seed}",

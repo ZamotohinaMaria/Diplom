@@ -1,0 +1,33 @@
+{
+  "model": "gine_e40",
+  "protocol": "C",
+  "seed": 44,
+  "split_file": "derived\\datacon_full_zip\\datacon_full_clean_zip_no_conflicts_experiments\\splits\\C_seed44.json",
+  "split_sha256": "8777a6994fe863ed29524000abfe56e184042341737af8b3e8ed5b914908b7ec",
+  "settings": {
+    "hidden_dim": 128,
+    "num_layers": 3,
+    "dropout": 0.3,
+    "batch_size": 64,
+    "epochs": 40,
+    "lr": 0.001,
+    "weight_decay": 0.0001,
+    "max_seq_len": 400,
+    "min_token_freq": 1,
+    "undirected": false,
+    "add_skip_edges": false,
+    "calibration": "temperature",
+    "select_metric": "mcc",
+    "device": "cpu"
+  },
+  "selected_on_val": {
+    "best_epoch": 40,
+    "val_mcc_at_0.5": 0.9220319327182077,
+    "temperature": 1.6671185493469238,
+    "thr_mcc": 0.6447653770446777,
+    "thr_tpr95": 0.6447653770446777
+  },
+  "vocab_size": 78,
+  "train_sec": 976.8,
+  "model_file": "derived\\datacon_full_zip\\datacon_full_clean_zip_no_conflicts_experiments\\gine_models\\datacon_full_metrics\\gine_C_seed44.pt"
+}

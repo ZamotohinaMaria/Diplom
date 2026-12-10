@@ -3,31 +3,38 @@
 Запуск из корня репозитория:
   python experiments/filter_trace_conflicts.py
 
-Читает derived/datacon/datacon_clean.csv и создаёт новые файлы:
+Принимает --data с широким CSV или JSON-массивом трасс. Без аргументов создаёт:
   derived/datacon/datacon_clean_no_conflicts.csv — оставшиеся строки в исходном порядке
   experiments/logs/filter_trace_conflicts.txt — сводка по классам, как в консоли
 """
 
 import argparse
+import json
 from pathlib import Path
 import sys
 
 import pandas as pd
 
-from audit_duplicates import LABEL_NAMES, api_columns, row_sequence
-from log_run import ROOT, tracked_run
+from audit_duplicates import LABEL_NAMES, read_trace_data, trace_sequences
+from log_run import tracked_run
+from make_datacon_splits import DATACON_DIR, datacon_log_dir
 
 
 def main():
     parser = argparse.ArgumentParser(description="Исключить группы трасс с разными метками")
-    datacon_dir = Path(ROOT) / "derived" / "datacon"
-    parser.add_argument("--csv", type=Path, default=datacon_dir / "datacon_clean.csv",
-                        help="Исходный CSV в широком формате")
-    parser.add_argument("--out", type=Path, default=datacon_dir / "datacon_clean_no_conflicts.csv",
-                        help="Путь к новому CSV")
-    parser.add_argument("--log", type=Path, default=Path(ROOT) / "experiments/logs/filter_trace_conflicts.txt",
+    parser.add_argument("--data", "--csv", dest="csv", type=Path, default=DATACON_DIR / "datacon_clean.csv",
+                        help="Исходный CSV или JSON")
+    parser.add_argument("--out", type=Path, help="Путь к новому файлу в формате исходных данных")
+    parser.add_argument("--log", type=Path,
                         help="Путь к новому текстовому отчёту")
     args = parser.parse_args()
+    json_input = args.csv.suffix.lower() == ".json"
+    default_out = (args.csv.with_name(f"{args.csv.stem}_no_conflicts.json")
+                   if json_input else DATACON_DIR / "datacon_clean_no_conflicts.csv")
+    args.out = args.out or default_out
+    args.log = args.log or datacon_log_dir(args.csv) / "filter_trace_conflicts.txt"
+    if (args.out.suffix.lower() == ".json") != json_input:
+        parser.error("--out должен иметь тот же формат (CSV или JSON), что и --data")
     if args.out.resolve() == args.log.resolve():
         parser.error("--out и --log должны указывать на разные файлы")
     for option, path in (("--out", args.out), ("--log", args.log)):
@@ -37,16 +44,13 @@ def main():
 
     with tracked_run("filter_trace_conflicts.py", params=vars(args),
                      dataset_path=args.csv, log_path=str(args.log)) as run:
-        df = pd.read_csv(args.csv, dtype=str, keep_default_na=False)
-        columns = api_columns(df)
-        if not columns:
-            raise ValueError("Во входном CSV нет столбцов с позициями вызовов API")
-        if "labels" not in df or not df["labels"].isin(["0", "1"]).all():
+        df = read_trace_data(args.csv, dtype=str, keep_default_na=False)
+        if "labels" not in df or not df["labels"].astype(str).isin(["0", "1"]).all():
             raise ValueError("Ожидается столбец labels с метками 0 (benign) и 1 (malware)")
 
-        sequences = [tuple(row_sequence(row)) for row in df[columns].itertuples(index=False, name=None)]
+        sequences = [tuple(sequence) for sequence in trace_sequences(df)]
         if () in sequences:
-            raise ValueError("Во входном CSV есть пустые API-трассы")
+            raise ValueError("Во входном датасете есть пустые API-трассы")
 
         labels = df["labels"].astype(int)
         first_label = {}
@@ -78,7 +82,16 @@ def main():
         try:
             with args.out.open("x", encoding="utf-8", newline="") as stream:
                 created.append(args.out)
-                df.loc[~excluded].to_csv(stream, index=False)
+                remaining = df.loc[~excluded]
+                if json_input:
+                    stream.write("[")
+                    separator = "\n"
+                    for record in remaining.to_dict("records"):
+                        stream.write(separator + json.dumps(record, ensure_ascii=False, separators=(",", ":")))
+                        separator = ",\n"
+                    stream.write("\n]\n")
+                else:
+                    remaining.to_csv(stream, index=False)
             with args.log.open("x", encoding="utf-8") as stream:
                 created.append(args.log)
                 stream.write(report_text)

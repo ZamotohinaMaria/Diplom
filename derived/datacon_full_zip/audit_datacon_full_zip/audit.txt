@@ -1,0 +1,25 @@
+Датасет: derived\datacon_full_zip\datacon_full_zip.json
+
+[Сводная таблица]
+                                    metric   all  benign  malware
+                               Всего строк 10000    5000     5000
+            Уникальных последовательностей  7802    3038     4766
+               из них только в этом классе  <NA>    3036     4764
+            из них общих для обоих классов     2    <NA>     <NA>
+Строк в группах дублей (группа >= 2 строк)  2476    2198      278
+         Лишних копий (строк - уникальных)  2198    1962      234
+     Последовательностей с разными метками     2    <NA>     <NA>
+            Строк с конфликтующими метками     6       4        2
+        Строк с повторяющимся sha256 файла     0       0        0
+
+[5 крупнейших групп одинаковых последовательностей]
+ rank     seq_hash  size  benign  malware  seq_len  example_row
+    1 2bb648100b52   278     278        0       52         5012
+    2 a1e3309e109c   250     250        0       21         5023
+    3 b8dc62aac038   148     148        0      312         5018
+    4 8eb63c0b2493   113     113        0       39         5010
+    5 969689ce16b1    86      86        0       20         5120
+
+Сохранено: derived\datacon_full_zip\audit_datacon_full_zip\hashes.csv
+           derived\datacon_full_zip\audit_datacon_full_zip\audit_duplicates_table.csv
+           derived\datacon_full_zip\audit_datacon_full_zip\audit_top5_groups.csv

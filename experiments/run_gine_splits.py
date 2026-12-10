@@ -106,14 +106,14 @@ def parse_args():
     if args.out is None:
         args.out = results_file("gine", name, args.output_dir)
     if args.log is None:   # лог A/B без имени серии называется по-старому
-        args.log = os.path.join(ROOT, "experiments", "logs", f"{name}_gine.txt" if name else "run_gine_splits.txt")
+        args.log = os.path.join(args.log_dir, f"{name}_gine.txt" if name else "run_gine_splits.txt")
     return args
 
 
 # аргументы, которые задают только пути и состав запуска, а не модель: в settings конфигурации не попадают,
 # чтобы конфигурации разных серий с одной моделью совпадали
 NOT_SETTINGS = ("protocols", "seeds", "run_name", "out", "pred_dir", "model_dir", "config_dir", "log", "full_metrics",
-                "dataset", "csv", "splits_dir", "output_dir", "protect_outputs")
+                "dataset", "csv", "splits_dir", "output_dir", "log_dir", "protect_outputs")
 
 
 def to_graphs(frame, vocab, args):

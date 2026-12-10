@@ -21,11 +21,10 @@ import numpy as np
 import pandas as pd
 
 from eval_utils import FULL_METRIC_FIELDS, check_new_outputs, evaluate_test, load_model_split
-from log_run import ROOT, file_sha256, tracked_run
-from make_datacon_splits import load_datacon_hashes
+from log_run import EXPERIMENTS_CSV, ROOT, file_sha256, tracked_run
+from make_datacon_splits import DATACON_CSV, datacon_output_dir, load_datacon_hashes
 
 
-DATACON = Path(ROOT) / "derived" / "datacon"
 MODELS = {
     "length": "Классификатор по длине трассы",
     "tfidf": "TF-IDF + логистическая регрессия",
@@ -35,22 +34,25 @@ MODELS = {
 
 def parse_args():
     parser = argparse.ArgumentParser(description="Сводная таблица трёх моделей на DataCon")
+    parser.add_argument("--data", "--csv", dest="csv", type=Path, default=DATACON_CSV)
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--run-name", default="datacon_full_metrics", help="Имя серии TF-IDF и GINE")
     parser.add_argument("--split", type=Path, help="Путь к JSON разбиения C")
     parser.add_argument("--length-predictions", type=Path, help="Путь к CSV классификатора по длине")
-    parser.add_argument("--out-dir", type=Path, default=DATACON)
+    parser.add_argument("--out-dir", type=Path)
     args = parser.parse_args()
-    args.split = args.split or DATACON / "splits" / f"C_seed{args.seed}.json"
+    args.results_dir = datacon_output_dir(args.csv)
+    args.out_dir = args.out_dir or args.results_dir
+    args.split = args.split or args.results_dir / "splits" / f"C_seed{args.seed}.json"
     args.length_predictions = (
-        args.length_predictions or DATACON / "predictions" / f"length_C_seed{args.seed}_full.csv"
+        args.length_predictions or args.results_dir / "predictions" / f"length_C_seed{args.seed}_full.csv"
     )
     return args
 
 
 def length_metrics(args, dataset_sha, split_sha):
     """Точные пороги и метрики модели по длине сохранены в журнале запусков."""
-    journal = Path(ROOT) / "EXPERIMENTS.csv"
+    journal = Path(EXPERIMENTS_CSV)
     with journal.open(encoding="utf-8-sig", newline="") as stream:
         for row in reversed(list(csv.DictReader(stream))):
             if row["script"] != "baseline_length.py" or row["status"] != "ok" or row["seed"] != str(args.seed):
@@ -59,7 +61,7 @@ def length_metrics(args, dataset_sha, split_sha):
             if not params.get("full_metrics") or Path(params["out"]).resolve() != args.length_predictions.resolve():
                 continue
             if row["data_version"].split("|")[0] != f"sha256:{dataset_sha}":
-                raise ValueError("Классификатор по длине: в журнале другая версия входного CSV")
+                raise ValueError("Классификатор по длине: в журнале другая версия входного датасета")
             report = Path(row["log_path"]).read_text(encoding="utf-8")
             if f"SHA-256 JSON: {split_sha}" not in report.splitlines():
                 raise ValueError("Классификатор по длине: контрольная сумма разбиения не совпадает с отчётом")
@@ -68,11 +70,11 @@ def length_metrics(args, dataset_sha, split_sha):
 
 
 def series_metrics(args, model, split_sha):
-    config_path = DATACON / "configs" / args.run_name / f"{model}_C_seed{args.seed}.json"
+    config_path = args.results_dir / "configs" / args.run_name / f"{model}_C_seed{args.seed}.json"
     config = json.loads(config_path.read_text(encoding="utf-8"))
     if config.get("split_sha256") != split_sha or config.get("protocol") != "C" or config.get("seed") != args.seed:
         raise ValueError(f"{config_path}: сохранённая конфигурация относится к другому разбиению")
-    path = DATACON / f"results_{args.run_name}_{model}.csv"
+    path = args.results_dir / f"results_{args.run_name}_{model}.csv"
     results = pd.read_csv(path, float_precision="round_trip")
     rows = results.loc[(results["seed"] == args.seed) & (results["protocol"] == "C")]
     if len(rows) != 1 or rows.iloc[0]["model"] != config.get("model"):
@@ -107,17 +109,17 @@ def test_metrics(path, reference_test, saved):
 
 def main():
     args = parse_args()
-    csv_path = DATACON / "datacon_clean_no_conflicts.csv"
+    dataset_name = args.csv.stem if args.csv.suffix.lower() == ".json" else "DataCon clean"
     stem = f"datacon_C_seed{args.seed}_table"
     out_csv, out_md = args.out_dir / f"{stem}.csv", args.out_dir / f"{stem}.md"
     check_new_outputs([out_csv, out_md])
     args.out_dir.mkdir(parents=True, exist_ok=True)
 
     with tracked_run("datacon_table.py", params=vars(args), seed=args.seed, split_file=str(args.split),
-                     dataset_path=csv_path, log_path=str(out_md)) as run:
-        dataset_sha, split_sha = file_sha256(csv_path), file_sha256(args.split)
-        data = load_datacon_hashes(csv_path).set_index("row_idx")
-        data.attrs["dataset_csv_sha256"] = dataset_sha
+                     dataset_path=args.csv, log_path=str(out_md)) as run:
+        dataset_sha, split_sha = file_sha256(args.csv), file_sha256(args.split)
+        data = load_datacon_hashes(args.csv).set_index("row_idx")
+        data.attrs["dataset_sha256"] = dataset_sha
         _, _, reference_test = load_model_split(data, args.split, args.seed)
         rows = []
         for key, model in MODELS.items():
@@ -125,17 +127,17 @@ def main():
                 path = args.length_predictions
                 saved, source = length_metrics(args, dataset_sha, split_sha)
             else:
-                path = DATACON / "predictions" / args.run_name / f"{key}_C_seed{args.seed}.csv"
+                path = args.results_dir / "predictions" / args.run_name / f"{key}_C_seed{args.seed}.csv"
                 saved, source = series_metrics(args, key, split_sha)
             rows.append({
-                "dataset": "DataCon clean", "protocol": "C", "seed": args.seed, "model": model,
+                "dataset": dataset_name, "protocol": "C", "seed": args.seed, "model": model,
                 **test_metrics(path, reference_test, saved),
                 "predictions": str(path.resolve().relative_to(ROOT)) if path.resolve().is_relative_to(ROOT) else str(path),
                 "metrics_source": str(source.resolve().relative_to(ROOT)) if source.resolve().is_relative_to(ROOT) else str(source),
             })
 
         report = "\n".join([
-            "# Сравнение моделей на DataCon clean",
+            f"# Сравнение моделей на {dataset_name}",
             "",
             f"Фиксированное разбиение с условиями изоляции протокола C, seed {args.seed}.",
             f"Тест содержит {rows[0]['n_test']:,} строк и {rows[0]['n_test_dedup']:,} уникальных API-трасс."
@@ -149,7 +151,7 @@ def main():
             "MCC, матрицы ошибок и остальные тестовые метрики пересчитаны из сохранённых предсказаний "
             "и сверены с результатами запусков.",
             "",
-            f"SHA-256 входного CSV — `{dataset_sha}`.",
+            f"SHA-256 файла данных — `{dataset_sha}`.",
             f"SHA-256 разбиения — `{split_sha}`.",
             f"Полный набор метрик и пути к источникам приведены в `{out_csv.name}`.",
         ]) + "\n"

@@ -14,7 +14,7 @@ from sklearn.metrics import average_precision_score, confusion_matrix, f1_score,
 
 from audit_duplicates import api_columns, row_sequence
 from log_run import DATASET_CSV, ROOT, file_sha256
-from make_datacon_splits import load_datacon_hashes
+from make_datacon_splits import DATACON_CSV, datacon_log_dir, datacon_output_dir, load_datacon_hashes, matches_datacon_split
 
 SPLITS_DIR = os.path.join(ROOT, "derived", "splits")
 HASHES_CSV = os.path.join(ROOT, "derived", "hashes.csv")
@@ -36,6 +36,8 @@ def load_data(csv_path: str = DATASET_CSV, hashes_path: str = HASHES_CSV) -> pd.
 
 def add_dataset_args(parser):
     parser.add_argument("--dataset", choices=("malbehavd", "datacon"), required=True)
+    parser.add_argument("--data", "--csv", dest="csv", type=Path,
+                        help="Файл трасс DataCon в CSV или JSON после удаления конфликтов")
     parser.add_argument("--splits-dir", help="Каталог с сохранёнными JSON разбиений")
     parser.add_argument("--protocols", nargs="+", choices=["A", "B", "C"])
     parser.add_argument("--seeds", nargs="+", type=int)
@@ -48,9 +50,12 @@ def configure_dataset(parser, args):
     if datacon and args.protocols != ["C"]:
         parser.error("DataCon использует сохранённые разбиения C")
     derived = Path(ROOT) / "derived"
-    args.output_dir = derived / "datacon" if datacon else derived
+    if not datacon and args.csv is not None:
+        parser.error("--data используется только с --dataset datacon")
+    args.csv = (args.csv or DATACON_CSV) if datacon else Path(DATASET_CSV)
+    args.output_dir = datacon_output_dir(args.csv) if datacon else derived
+    args.log_dir = datacon_log_dir(args.csv)
     args.splits_dir = args.splits_dir or args.output_dir / "splits"
-    args.csv = args.output_dir / "datacon_clean_no_conflicts.csv" if datacon else Path(DATASET_CSV)
     args.protect_outputs = datacon or args.full_metrics
     if args.protect_outputs:
         default_name = "datacon" if datacon else "full_metrics"
@@ -66,7 +71,7 @@ def load_model_data(args) -> pd.DataFrame:
     if args.dataset == "malbehavd":
         return load_data()
     data = load_datacon_hashes(args.csv, include_sequences=True).set_index("row_idx")
-    data.attrs["dataset_csv_sha256"] = file_sha256(args.csv)
+    data.attrs["dataset_sha256"] = file_sha256(args.csv)
     return data
 
 
@@ -107,17 +112,17 @@ def load_split(data: pd.DataFrame, path: str):
 
 
 def load_model_split(data, path, seed):
-    if "dataset_csv_sha256" not in data.attrs:
+    if "dataset_sha256" not in data.attrs:
         return load_split(data, path)
     with open(path, encoding="utf-8") as stream:
         split = json.load(stream)
-    if (split.get("dataset") != "DataCon clean" or split.get("protocol") != "C"
-            or split.get("seed") != seed or split.get("dataset_csv_sha256") != data.attrs["dataset_csv_sha256"]):
-        raise ValueError(f"{path}: JSON не соответствует DataCon clean и seed={seed}")
+    if (split.get("protocol") != "C" or split.get("seed") != seed
+            or not matches_datacon_split(split, data.attrs["dataset_sha256"])):
+        raise ValueError(f"{path}: разбиение не соответствует файлу DataCon и seed={seed}")
     names = ("train", "val", "test")
     indices = [idx for part in names for idx in split[part]]
     if any(type(idx) is not int for idx in indices) or sorted(indices) != list(range(len(data))):
-        raise ValueError(f"{path}: индексы должны покрывать входной CSV ровно по одному разу")
+        raise ValueError(f"{path}: индексы должны покрывать входной датасет ровно по одному разу")
     parts = [data.loc[split[part]] for part in names]
     seen = set()
     for name, frame in zip(names, parts):
