@@ -1,0 +1,90 @@
+(pdftotext not found: install poppler for the rendered-PDF checks)
+
+== PAGE SETUP (п. 3)
+section 0: 210x297 mm, margins L25 R15 T15 B15, PAGE field in footer=True, title page separate=True
+! margins must be L30 R15 T20 B20 mm (п. 3.2)
+
+== BODY TEXT (main part, paragraphs > 80 chars, share of characters)
+ 97.3%  Times New Roman 14.0pt bold=False align=both indent=1.25cm spacing=1.5
+  1.9%  Times New Roman 14.0pt bold=False align=both indent=Nonecm spacing=1.5
+  0.8%  Times New Roman 14.0pt bold=False align=left indent=0.0cm spacing=None
+! 27 bold characters in the main part (п. 3.2: bold is not used)
+
+== STRUCTURE (п. 4.1)
+found: ВВЕДЕНИЕ@36, ЗАКЛЮЧЕНИЕ@195
+! not found: РЕФЕРАТ, СОДЕРЖАНИЕ
+
+== HEADINGS (п. 4.1.4-4.1.7)
+24 headings; 1 with typed numbers, 23 numbered automatically by Word
+! 'Выполнение задания': centred, no paragraph indent
+! 'Анализ методов решения': no paragraph indent
+! 'Статический и динамический анализ программ': no paragraph indent
+! 'Выбор методов классификации API-трасс': no paragraph indent
+! 'Описание данных и методов исследования': no paragraph indent
+! 'Датасеты MalBehavD-V1 и DataCon 2019 Stage1': no paragraph indent
+! 'Аудит повторов, конфликтующих меток и исходной схемы оценки': no paragraph indent
+! 'Протоколы разбиения A, B и C': no paragraph indent
+! 'Настройка моделей и показатели качества': no paragraph indent
+! 'Экспериментальное исследование': no paragraph indent
+! 'Сравнение протоколов A и B и проверка гипотезы H1': no paragraph indent
+! 'Сравнение классификаторов по протоколу C': no paragraph indent
+! 'Исследование вклада длины, отдельных имён и сочетаний API': no paragraph indent
+! 'Исследование вклада порядка вызовов, направления рёбер и нал': no paragraph indent
+! 'Разбор ошибочных решений и ограничения': no paragraph indent
+! 'Программная реализация': no paragraph indent
+! 'Конвейер подготовки данных, обучения и оценки': no paragraph indent
+! 'Воспроизводимость и контроль результатов': no paragraph indent
+! 'Организационно-правовое обеспечение': no paragraph indent
+! 'Источники данных и условия использования': no paragraph indent
+! 'Порядок работы с результатами и границы использования': no paragraph indent
+! 'Экономическое обоснование': no paragraph indent
+! 'Состав затрат': no paragraph indent
+! 'Сравнение вычислительных затрат': no paragraph indent
+  (some numbers are automatic: rerun with --pdf to check numbering)
+
+== EMPTY NUMBERED PARAGRAPHS (print as a stray '1.' or bullet)
+none
+
+== CAPTIONS (п. 6.1, 6.2)
+! 'Таблица 1 - Повторы и конфликты меток в исходном MalBehavD-V1': separator '-', use en dash ' – '
+! 'Таблица 2 - Пять крупнейших групп совпадающих API-трасс в MalBehavD-V1': separator '-', use en dash ' – '
+! 'Таблица 3 - Повторы и конфликты меток в DataCon ZIP и DataCon ZIP clea': separator '-', use en dash ' – '
+! 'Таблица 4 - Пять крупнейших групп совпадающих трасс в DataCon ZIP и Da': separator '-', use en dash ' – '
+! 'Таблица 5 - Пересечения выборок MalBehavD-V1 по протоколам A и B': separator '-', use en dash ' – '
+! 'Таблица 6 - Сравнение протоколов A и B на MalBehavD-V1 по пяти разбиен': separator '-', use en dash ' – '
+! 'Таблица 7 - Дополнительные показатели качества по уникальным трассам п': separator '-', use en dash ' – '
+! 'Таблица 8 - Результаты протокола C по пяти разбиениям (MCC)': separator '-', use en dash ' – '
+! 'Таблица 9 - Сравнение TF-IDF и GINE на пяти разбиениях протокола': separator '-', use en dash ' – '
+! 'Таблица 10 - Дополнительные показатели качества по уникальным трассам ': separator '-', use en dash ' – '
+! 'Таблица 11 - Вклад признаков в качество классификации по уникальным тр': separator '-', use en dash ' – '
+! 'Таблица 12 - Влияние перемешивания элементов на TF-IDF, MalBehavD-V1, ': separator '-', use en dash ' – '
+! 'Таблица 13 - Влияние обратных рёбер на GINE, MalBehavD-V1, C (seed 42–': separator '-', use en dash ' – '
+! 'Таблица 14 - Парная проверка служебных событий DataCon ZIP, C, seed 42': separator '-', use en dash ' – '
+! 'Таблица 15 - Совпадение ошибок TF-IDF и GINE по уникальным трассам Mal': separator '-', use en dash ' – '
+! 'Таблица 16 - Ошибки классификации по размеру группы C на MalBehavD-V1': separator '-', use en dash ' – '
+! 'Таблица 17 - Сравнение качества классификации при обучении на DataCon ': separator '-', use en dash ' – '
+! 'Таблица 18 - Измеренное время обучения на MalBehavD-V1': separator '-', use en dash ' – '
+! Таблица not referenced in the text: 11 (п. 6.1.3 / 6.2.3)
+
+== FORMULAS (п. 6.3)
+0 formula paragraphs
+
+== CITATIONS (п. 6.4.1)
+first-mention order: []
+
+== SOURCES (п. 5.9)
+0 entries
+numbering: {}
+
+== APPENDICES (п. 5.10)
+
+== CONTENTS vs HEADINGS (п. 5.4)
+no TOC-styled paragraphs (typed by hand? check page numbers manually)
+
+== РЕФЕРАТ (п. 5.3)
+! РЕФЕРАТ not found
+
+== TEXT RULES (п. 7, main part only; candidates, confirm by eye)
+! range with a hyphen, write 'от 10 до 20 Гц' (п. 7.9): 2 hit(s)
+     …айлов. В протоколе A примерно 38–45 % тестовых запис…
+     …не, TF-IDF на n-граммах длины 1–3 с логистической …

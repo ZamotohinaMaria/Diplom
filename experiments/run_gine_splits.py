@@ -138,7 +138,14 @@ def fit_gine(train, val, seed: int, args, model_path):
     model = GINEMalwareClassifier(num_node_features=g_tr[0].num_node_features, edge_dim=g_tr[0].edge_attr.size(1),
                                   hidden_dim=args.hidden_dim, num_layers=args.num_layers, num_classes=2,
                                   dropout=args.dropout).to(device)
-    optimizer = torch.optim.Adam(model.parameters(), lr=args.lr, weight_decay=args.weight_decay)
+    p_va, details = train_gine(model, g_tr, g_va, args, model_path, args.epochs)
+    return model, vocab, p_va, details
+
+
+def train_gine(model, g_tr, g_va, args, model_path, epochs):
+    device = torch.device(args.device)
+    optimizer = torch.optim.Adam((p for p in model.parameters() if p.requires_grad),
+                                 lr=args.lr, weight_decay=args.weight_decay)
     os.makedirs(os.path.dirname(model_path), exist_ok=True)
 
     # обучение: лучшая эпоха — по val (test в train_model не передаётся)
@@ -149,7 +156,7 @@ def fit_gine(train, val, seed: int, args, model_path):
     try:
         best_epoch, best_val = train_model(model=model, train_loader=loader(g_tr, args, shuffle=True),
                                            val_loader=loader(g_va, args), optimizer=optimizer, device=device,
-                                           epochs=args.epochs, save_path=model_path, monitor_metric=args.select_metric)
+                                           epochs=epochs, save_path=model_path, monitor_metric=args.select_metric)
         train_sec = time.time() - t0
         model.load_state_dict(torch.load(model_path, map_location=device))
     except BaseException:
@@ -163,7 +170,7 @@ def fit_gine(train, val, seed: int, args, model_path):
     p_va = probs_from_logits(logits_va, temperature)
     fit_details = {"best_epoch": int(best_epoch), f"val_{args.select_metric}_at_0.5": float(best_val),
                    "temperature": float(temperature), "train_sec": train_sec}
-    return model, vocab, p_va, fit_details
+    return p_va, fit_details
 
 
 def predict_gine(model, vocab, test, temperature, args):

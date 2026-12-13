@@ -19,6 +19,7 @@ class GINEMalwareClassifier(nn.Module):
         self.convs = nn.ModuleList()
         self.bns = nn.ModuleList()
         self.dropout = dropout
+        self.encoder_frozen = False
 
         for _ in range(num_layers):
             mlp = nn.Sequential(
@@ -36,6 +37,19 @@ class GINEMalwareClassifier(nn.Module):
             nn.Linear(hidden_dim, num_classes),
         )
 
+    def freeze_encoder(self):
+        self.encoder_frozen = True
+        for module in (self.node_encoder, self.convs, self.bns):
+            module.requires_grad_(False)
+            module.eval()
+
+    def train(self, mode=True):
+        super().train(mode)
+        if self.encoder_frozen:
+            for module in (self.node_encoder, self.convs, self.bns):
+                module.eval()
+        return self
+
     def forward(self, x, edge_index, edge_attr, batch):
         x = self.node_encoder(x)
 
@@ -43,7 +57,7 @@ class GINEMalwareClassifier(nn.Module):
             x = conv(x, edge_index, edge_attr)
             x = bn(x)
             x = F.relu(x)
-            x = F.dropout(x, p=self.dropout, training=self.training)
+            x = F.dropout(x, p=self.dropout, training=self.node_encoder.training)
 
         x = global_add_pool(x, batch)
         return self.head(x)
